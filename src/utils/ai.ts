@@ -363,6 +363,118 @@ export async function testGeminiConnection(
   });
 }
 
+/** Trò chuyện nhiều lượt (multi-turn) với Trợ lý AI Gemini (hỗ trợ đính kèm ngữ cảnh 1 ghi chú chưa khóa) */
+export async function runGeminiChat(options: {
+  apiKey: string;
+  model: string;
+  history: Array<{ role: 'user' | 'model'; text: string }>;
+  userMessage: string;
+  noteContext?: { title: string; contentText: string } | null;
+  signal?: AbortSignal;
+}): Promise<string> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error('Cần kết nối mạng để trò chuyện với AI.');
+  }
+
+  const trimmedKey = options.apiKey.trim();
+  if (!trimmedKey) {
+    throw new Error(
+      'Bạn chưa nhập Gemini API Key. Hãy mở Cài đặt → Trợ lý AI để nhập khóa.'
+    );
+  }
+
+  const promptText = options.userMessage.trim();
+  if (!promptText) {
+    throw new Error('Vui lòng nhập nội dung câu hỏi.');
+  }
+
+  const modelName = options.model.trim() || DEFAULT_GEMINI_MODEL;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    modelName
+  )}:generateContent`;
+
+  const systemParts = [
+    'Bạn là Trợ lý AI thân thiện, chính xác và ngắn gọn tích hợp trong ứng dụng Sổ Tay Cá Nhân.',
+    'Trả lời bằng tiếng Việt tự nhiên (trừ khi người dùng hỏi bằng ngôn ngữ khác).',
+    'Dùng Markdown rõ ràng (tiêu đề, gạch đầu dòng, checklist `- [ ] `, khối mã ``` nếu có code) để người dùng dễ đọc hoặc lưu thẳng thành ghi chú.',
+  ];
+
+  if (options.noteContext) {
+    const trimmedContext = options.noteContext.contentText.trim().slice(0, 8000);
+    systemParts.push(
+      `Người dùng đang đính kèm ngữ cảnh từ ghi chú "${
+        options.noteContext.title.trim() || 'Chưa có tiêu đề'
+      }". Hãy bám sát nội dung ghi chú này khi trả lời:\n"""\n${trimmedContext}\n"""`
+    );
+  }
+
+  // Giới hạn 20 lượt gần nhất để tiết kiệm token và phản hồi nhanh
+  const recentHistory = options.history.slice(-20);
+  const contents = [
+    ...recentHistory.map((msg) => ({
+      role: msg.role,
+      parts: [{ text: msg.text }],
+    })),
+    {
+      role: 'user' as const,
+      parts: [{ text: promptText }],
+    },
+  ];
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': trimmedKey,
+      },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemParts.join('\n') }],
+        },
+        contents,
+        generationConfig: {
+          temperature: 0.7,
+        },
+      }),
+      signal: options.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new Error(
+      'Không thể kết nối đến máy chủ Google Gemini. Vui lòng kiểm tra kết nối mạng.'
+    );
+  }
+
+  let data: GeminiResponsePayload | null = null;
+  try {
+    data = (await response.json()) as GeminiResponsePayload;
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    throw mapGeminiError(response.status, data?.error?.message, modelName);
+  }
+
+  const text =
+    data?.candidates?.[0]?.content?.parts
+      ?.map((part) => part.text ?? '')
+      .join('')
+      .trim() ?? '';
+
+  if (!text) {
+    throw new Error(
+      'Google Gemini không trả về câu trả lời nào. Hãy thử diễn đạt lại câu hỏi.'
+    );
+  }
+
+  return text;
+}
+
 /** Thực thi một tác vụ AI trên nội dung ghi chú hoặc đoạn đang bôi đen */
 export async function runGeminiNoteTask(
   params: RunAiTaskParams
@@ -415,6 +527,9 @@ export function aiOutputToSafeTiptapHtml(
 
   type ListKind = 'ul' | 'ol' | 'task' | null;
   let openList: ListKind = null;
+  let inCodeBlock = false;
+  let codeLang = '';
+  let codeLines: string[] = [];
 
   const closeList = () => {
     if (openList === 'ul' || openList === 'task') {
@@ -427,6 +542,31 @@ export function aiOutputToSafeTiptapHtml(
 
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
+
+    // Khối mã nguồn ```lang ... ```
+    if (trimmed.startsWith('```')) {
+      if (!inCodeBlock) {
+        closeList();
+        inCodeBlock = true;
+        codeLang = trimmed.slice(3).trim().replace(/[^a-zA-Z0-9_+-]/g, '');
+        codeLines = [];
+      } else {
+        const clsAttr = codeLang ? ` class="language-${codeLang}"` : '';
+        htmlParts.push(
+          `<pre><code${clsAttr}>${escapeHtmlText(codeLines.join('\n'))}</code></pre>`
+        );
+        inCodeBlock = false;
+        codeLang = '';
+        codeLines = [];
+      }
+      continue;
+    }
+
+    if (inCodeBlock) {
+      codeLines.push(rawLine);
+      continue;
+    }
+
     if (!trimmed) {
       closeList();
       continue;
@@ -512,11 +652,18 @@ export function aiOutputToSafeTiptapHtml(
     htmlParts.push(`<p>${formatInlineMarkdown(trimmed)}</p>`);
   }
 
+  if (inCodeBlock && codeLines.length > 0) {
+    const clsAttr = codeLang ? ` class="language-${codeLang}"` : '';
+    htmlParts.push(
+      `<pre><code${clsAttr}>${escapeHtmlText(codeLines.join('\n'))}</code></pre>`
+    );
+  }
+
   closeList();
 
   return DOMPurify.sanitize(htmlParts.join(''), {
     USE_PROFILES: { html: true },
-    ADD_ATTR: ['data-type', 'data-checked', 'checked', 'type'],
+    ADD_ATTR: ['data-type', 'data-checked', 'checked', 'type', 'class'],
     FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed'],
   });
 }

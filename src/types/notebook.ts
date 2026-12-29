@@ -12,7 +12,15 @@ export type FolderTab = 'notes' | 'gallery';
 
 export const TAG_FILTER_PREFIX = 'tag:';
 
-export type ActiveFolderFilter = 'all' | 'pinned' | 'trash' | string;
+export type ActiveFolderFilter = 'all' | 'pinned' | 'ai-chat' | 'trash' | string;
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'model';
+  text: string;
+  createdAt: number;
+  attachedNoteTitle?: string;
+}
 
 export interface NoteTemplate {
   id: string;

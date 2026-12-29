@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { MotionConfig } from 'framer-motion';
 import { AlertCircle, Loader2, Menu, RefreshCw } from 'lucide-react';
+import { AiChatWorkspace } from './components/ai/AiChatWorkspace';
 import { LockedNoteGate } from './components/editor/LockedNoteGate';
 import { NoteStudioEditor } from './components/editor/NoteStudioEditor';
 import { FolderPhotoGallery } from './components/gallery/FolderPhotoGallery';
@@ -59,6 +60,7 @@ import {
 import {
   TAG_FILTER_PREFIX,
   type ActiveFolderFilter,
+  type AiChatMessage,
   type Attachment,
   type Folder,
   type FolderTab,
@@ -68,6 +70,7 @@ import {
   type UnlockedNoteSession,
   type ViewMode,
 } from './types/notebook';
+import { aiOutputToSafeTiptapHtml } from './utils/ai';
 
 function AtelierNotebookApp() {
   const { mode, accent, toggleMode, setAccent } = useThemePreferences();
@@ -92,6 +95,8 @@ function AtelierNotebookApp() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileShowEditor, setMobileShowEditor] = useState(false);
+  // Lịch sử trò chuyện với Trợ lý AI trong phiên làm việc (giữ trên RAM, không lưu vào localStorage)
+  const [aiChatMessages, setAiChatMessages] = useState<AiChatMessage[]>([]);
 
   // Phiên mở khóa tạm trên RAM (TUYỆT ĐỐI không lưu mật khẩu hay bản rõ vào localStorage/IndexedDB)
   const [unlockedSessions, setUnlockedSessions] = useState<
@@ -205,6 +210,7 @@ function AtelierNotebookApp() {
   const imageMetas = imageMetaRecords ?? [];
 
   const isTrashView = activeFilter === 'trash';
+  const isAiChatView = activeFilter === 'ai-chat';
   const activeTagFilter = activeFilter.startsWith(TAG_FILTER_PREFIX)
     ? activeFilter.slice(TAG_FILTER_PREFIX.length)
     : null;
@@ -278,6 +284,9 @@ function AtelierNotebookApp() {
 
   // Ghi chú trong phạm vi bộ lọc đang chọn
   const scopedNotes = useMemo(() => {
+    if (isAiChatView) {
+      return [];
+    }
     if (isTrashView) {
       return trashedNotes;
     }
@@ -293,7 +302,14 @@ function AtelierNotebookApp() {
       if (activeFilter !== 'all') return note.folderId === activeFilter;
       return true;
     });
-  }, [activeNotes, trashedNotes, activeFilter, isTrashView, activeTagFilter]);
+  }, [
+    activeNotes,
+    trashedNotes,
+    activeFilter,
+    isAiChatView,
+    isTrashView,
+    activeTagFilter,
+  ]);
 
   // Ảnh tổng hợp của toàn bộ thư mục/thẻ đang xem (ghi chú khóa không xuất hiện trong thư viện ảnh công khai)
   const folderGalleryItems = useMemo<LightboxImageItem[]>(() => {
@@ -337,12 +353,12 @@ function AtelierNotebookApp() {
 
   // Tự động đồng bộ ghi chú đang chọn theo danh sách hiện tại
   useEffect(() => {
-    if (initializing) return;
+    if (initializing || isAiChatView) return;
     if (selectedNoteId && visibleNotes.some((n) => n.id === selectedNoteId)) {
       return;
     }
     setSelectedNoteId(visibleNotes[0]?.id ?? null);
-  }, [initializing, visibleNotes, selectedNoteId]);
+  }, [initializing, isAiChatView, visibleNotes, selectedNoteId]);
 
   const rawSelectedNote = useMemo(
     () => notesList.find((n) => n.id === selectedNoteId) ?? null,
@@ -539,6 +555,7 @@ function AtelierNotebookApp() {
     const isCustomFolder =
       activeFilter !== 'all' &&
       activeFilter !== 'pinned' &&
+      activeFilter !== 'ai-chat' &&
       activeFilter !== 'trash' &&
       !activeFilter.startsWith(TAG_FILTER_PREFIX);
 
@@ -570,7 +587,7 @@ function AtelierNotebookApp() {
 
     try {
       await db.notes.add(note);
-      if (isTrashView) {
+      if (isTrashView || isAiChatView) {
         setActiveFilter('all');
       }
       setActiveTab('notes');
@@ -585,6 +602,47 @@ function AtelierNotebookApp() {
     } catch (err) {
       console.error(err);
       showToast('Không thể tạo ghi chú mới.', 'error');
+    }
+  };
+
+  // Lưu một phản hồi từ Trò chuyện với AI thành ghi chú mới hoàn chỉnh
+  const handleSaveAiReplyAsNote = async (
+    title: string,
+    rawMarkdown: string
+  ) => {
+    const now = Date.now();
+    const safeHtml = aiOutputToSafeTiptapHtml(rawMarkdown);
+    const doc = new DOMParser().parseFromString(safeHtml, 'text/html');
+    const plainText = (doc.body.textContent ?? rawMarkdown).trim();
+
+    const note: Note = {
+      id: crypto.randomUUID(),
+      folderId: null,
+      title: title.trim() || 'Ghi chú từ Trợ lý AI',
+      contentHtml: safeHtml,
+      contentText: plainText,
+      imageIds: [],
+      attachmentIds: [],
+      coverImageId: null,
+      paperStyle: 'plain',
+      isPinned: false,
+      tags: ['trợ-lý-ai'],
+      deletedAt: null,
+      isLocked: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    try {
+      await db.notes.add(note);
+      setActiveFilter('all');
+      setActiveTab('notes');
+      setSelectedNoteId(note.id);
+      setMobileShowEditor(true);
+      showToast('Đã lưu phản hồi AI thành ghi chú mới!', 'success');
+    } catch (err) {
+      console.error(err);
+      showToast('Không thể lưu phản hồi thành ghi chú.', 'error');
     }
   };
 
@@ -1083,7 +1141,9 @@ function AtelierNotebookApp() {
         activeFilter={activeFilter}
         totalNotesCount={activeNotes.length}
         pinnedNotesCount={pinnedCount}
+        aiChatCount={aiChatMessages.length}
         trashedNotesCount={trashedNotes.length}
+        isOnline={isOnline}
         folderNoteCounts={folderNoteCounts}
         collapsed={sidebarCollapsed}
         mobileOpen={mobileDrawerOpen}
@@ -1092,7 +1152,7 @@ function AtelierNotebookApp() {
         canInstallApp={canInstallNative || showIosGuide}
         onSelectFilter={(filter) => {
           setActiveFilter(filter);
-          if (filter === 'trash') {
+          if (filter === 'trash' || filter === 'ai-chat') {
             setActiveTab('notes');
           }
           setMobileShowEditor(false);
@@ -1137,135 +1197,159 @@ function AtelierNotebookApp() {
         }}
       />
 
-      {/* Cột 2: Danh sách ghi chú, Mẫu ghi chú & Thùng rác */}
-      <div
-        className={`h-full w-full shrink-0 md:block md:w-[300px] lg:w-[310px] 2xl:w-[356px] ${
-          mobileShowEditor || (!isTrashView && activeTab === 'gallery')
-            ? 'hidden'
-            : 'block'
-        }`}
-      >
-        <NoteCollectionPane
-          headerTitle={activeHeader.title}
-          headerIcon={activeHeader.icon}
-          notes={visibleNotes}
-          foldersMap={foldersMap}
-          selectedNoteId={selectedNoteId}
-          searchQuery={searchQuery}
-          viewMode={viewMode}
-          activeTab={activeTab}
-          galleryCount={folderGalleryItems.length}
-          isTrashView={isTrashView}
-          onTabChange={(tab) => {
-            setActiveTab(tab);
-            if (tab === 'gallery') setMobileShowEditor(false);
+      {/* Khu vực nội dung chính: Trò chuyện với AI HOẶC Cột 2 + Cột 3 */}
+      {isAiChatView ? (
+        <AiChatWorkspace
+          messages={aiChatMessages}
+          isOnline={isOnline}
+          apiKey={apiKey}
+          model={model}
+          hasApiKey={hasApiKey}
+          availableNotes={activeNotes}
+          onAppendMessage={(msg) =>
+            setAiChatMessages((prev) => [...prev, msg])
+          }
+          onClearMessages={() => setAiChatMessages([])}
+          onSaveReplyAsNote={handleSaveAiReplyAsNote}
+          onOpenAiSettings={() => {
+            setSettingsInitialTab('ai');
+            setBackupModalOpen(true);
           }}
-          onSearchChange={setSearchQuery}
-          onViewModeChange={setViewMode}
-          onSelectNote={(id) => {
-            setSelectedNoteId(id);
-            setMobileShowEditor(true);
-          }}
-          onCreateNote={() => void createNoteRecord()}
-          onCreateNoteFromTemplate={(tpl) => void createNoteRecord(tpl)}
-          onRestoreNote={(n) => void handleRestoreNote(n)}
-          onPermanentDeleteNote={(n) => setNoteToPermanentDelete(n)}
-          onEmptyTrash={() => setEmptyTrashConfirmOpen(true)}
           onOpenMobileMenu={() => setMobileDrawerOpen(true)}
         />
-      </div>
-
-      {/* Cột 3: Thư viện ảnh, Màn hình Mở khóa, HOẶC Trình soạn thảo Rich-Text */}
-      {!isTrashView && activeTab === 'gallery' ? (
-        <div className="flex h-full min-w-0 flex-1 flex-col">
-          <div className="flex items-center justify-between border-b border-stone-200/80 bg-[#f9f7f2] px-4 py-3 dark:border-zinc-800 dark:bg-[#131319] md:hidden">
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setMobileDrawerOpen(true)}
-                aria-label="Mở menu thư mục"
-                className="flex h-11 w-11 items-center justify-center rounded-2xl border border-stone-200 bg-white text-stone-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
-              >
-                <Menu className="h-5 w-5" />
-              </button>
-              <span className="text-sm font-extrabold">
-                {activeHeader.icon} {activeHeader.title}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setActiveTab('notes')}
-              className="t-press min-h-[42px] rounded-2xl bg-accent-600 px-3.5 py-2 text-xs font-bold text-white"
-            >
-              Về Ghi chú
-            </button>
+      ) : (
+        <>
+          {/* Cột 2: Danh sách ghi chú, Mẫu ghi chú & Thùng rác */}
+          <div
+            className={`h-full w-full shrink-0 md:block md:w-[300px] lg:w-[310px] 2xl:w-[356px] ${
+              mobileShowEditor || (!isTrashView && activeTab === 'gallery')
+                ? 'hidden'
+                : 'block'
+            }`}
+          >
+            <NoteCollectionPane
+              headerTitle={activeHeader.title}
+              headerIcon={activeHeader.icon}
+              notes={visibleNotes}
+              foldersMap={foldersMap}
+              selectedNoteId={selectedNoteId}
+              searchQuery={searchQuery}
+              viewMode={viewMode}
+              activeTab={activeTab}
+              galleryCount={folderGalleryItems.length}
+              isTrashView={isTrashView}
+              onTabChange={(tab) => {
+                setActiveTab(tab);
+                if (tab === 'gallery') setMobileShowEditor(false);
+              }}
+              onSearchChange={setSearchQuery}
+              onViewModeChange={setViewMode}
+              onSelectNote={(id) => {
+                setSelectedNoteId(id);
+                setMobileShowEditor(true);
+              }}
+              onCreateNote={() => void createNoteRecord()}
+              onCreateNoteFromTemplate={(tpl) => void createNoteRecord(tpl)}
+              onRestoreNote={(n) => void handleRestoreNote(n)}
+              onPermanentDeleteNote={(n) => setNoteToPermanentDelete(n)}
+              onEmptyTrash={() => setEmptyTrashConfirmOpen(true)}
+              onOpenMobileMenu={() => setMobileDrawerOpen(true)}
+            />
           </div>
 
-          <FolderPhotoGallery
-            folderTitle={activeHeader.title}
-            items={folderGalleryItems}
-            onOpenLightbox={(index) => {
-              setLightboxItems(folderGalleryItems);
-              setLightboxIndex(index);
-            }}
-            onOpenNote={(noteId) => {
-              setSelectedNoteId(noteId);
-              setActiveTab('notes');
-              setMobileShowEditor(true);
-            }}
-          />
-        </div>
-      ) : (
-        <div
-          className={`h-full min-w-0 flex-1 md:block ${
-            mobileShowEditor ? 'block' : 'hidden'
-          }`}
-        >
-          {isSelectedNoteLockedGate && rawSelectedNote ? (
-            <LockedNoteGate
-              note={rawSelectedNote}
-              isTrashed={typeof rawSelectedNote.deletedAt === 'number'}
-              onUnlock={handleUnlockNote}
-              onMoveToTrash={handleMoveToTrash}
-              onBackMobile={() => setMobileShowEditor(false)}
-            />
+          {/* Cột 3: Thư viện ảnh, Màn hình Mở khóa, HOẶC Trình soạn thảo Rich-Text */}
+          {!isTrashView && activeTab === 'gallery' ? (
+            <div className="flex h-full min-w-0 flex-1 flex-col">
+              <div className="flex items-center justify-between border-b border-stone-200/80 bg-[#f9f7f2] px-4 py-3 dark:border-zinc-800 dark:bg-[#131319] md:hidden">
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setMobileDrawerOpen(true)}
+                    aria-label="Mở menu thư mục"
+                    className="flex h-11 w-11 items-center justify-center rounded-2xl border border-stone-200 bg-white text-stone-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+                  >
+                    <Menu className="h-5 w-5" />
+                  </button>
+                  <span className="text-sm font-extrabold">
+                    {activeHeader.icon} {activeHeader.title}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('notes')}
+                  className="t-press min-h-[42px] rounded-2xl bg-accent-600 px-3.5 py-2 text-xs font-bold text-white"
+                >
+                  Về Ghi chú
+                </button>
+              </div>
+
+              <FolderPhotoGallery
+                folderTitle={activeHeader.title}
+                items={folderGalleryItems}
+                onOpenLightbox={(index) => {
+                  setLightboxItems(folderGalleryItems);
+                  setLightboxIndex(index);
+                }}
+                onOpenNote={(noteId) => {
+                  setSelectedNoteId(noteId);
+                  setActiveTab('notes');
+                  setMobileShowEditor(true);
+                }}
+              />
+            </div>
           ) : (
-            <NoteStudioEditor
-              note={effectiveSelectedNote}
-              folders={foldersList}
-              allExistingTags={allExistingTags}
-              fileAttachments={fileAttachments}
-              isOnline={isOnline}
-              aiApiKey={apiKey}
-              aiModel={model}
-              hasAiApiKey={hasApiKey}
-              onOpenAiSettings={() => {
-                setSettingsInitialTab('ai');
-                setBackupModalOpen(true);
-              }}
-              onUpdateNote={handleUpdateNote}
-              onMoveToTrash={handleMoveToTrash}
-              onRestoreNote={handleRestoreNote}
-              onPermanentDeleteNote={(n) => setNoteToPermanentDelete(n)}
-              onRequestLockNote={(n) => setNoteToLock(n)}
-              onLockNow={handleLockNow}
-              onRemoveLockPermanently={(id) =>
-                setNoteIdToUnlockPermanently(id)
-              }
-              onUploadImages={handleUploadImages}
-              onRemoveImage={handleRemoveImage}
-              onRemoveCoverImage={handleRemoveCoverImage}
-              onUploadFiles={handleUploadFiles}
-              onRemoveFile={handleRemoveFile}
-              onPreviewFile={(att) => setPreviewAttachment(att)}
-              onExportPdf={handleExportPdf}
-              onExportDocx={handleExportDocx}
-              onOpenLightbox={handleOpenNoteLightbox}
-              onCreateNote={() => void createNoteRecord()}
-              onBackMobile={() => setMobileShowEditor(false)}
-            />
+            <div
+              className={`h-full min-w-0 flex-1 md:block ${
+                mobileShowEditor ? 'block' : 'hidden'
+              }`}
+            >
+              {isSelectedNoteLockedGate && rawSelectedNote ? (
+                <LockedNoteGate
+                  note={rawSelectedNote}
+                  isTrashed={typeof rawSelectedNote.deletedAt === 'number'}
+                  onUnlock={handleUnlockNote}
+                  onMoveToTrash={handleMoveToTrash}
+                  onBackMobile={() => setMobileShowEditor(false)}
+                />
+              ) : (
+                <NoteStudioEditor
+                  note={effectiveSelectedNote}
+                  folders={foldersList}
+                  allExistingTags={allExistingTags}
+                  fileAttachments={fileAttachments}
+                  isOnline={isOnline}
+                  aiApiKey={apiKey}
+                  aiModel={model}
+                  hasAiApiKey={hasApiKey}
+                  onOpenAiSettings={() => {
+                    setSettingsInitialTab('ai');
+                    setBackupModalOpen(true);
+                  }}
+                  onUpdateNote={handleUpdateNote}
+                  onMoveToTrash={handleMoveToTrash}
+                  onRestoreNote={handleRestoreNote}
+                  onPermanentDeleteNote={(n) => setNoteToPermanentDelete(n)}
+                  onRequestLockNote={(n) => setNoteToLock(n)}
+                  onLockNow={handleLockNow}
+                  onRemoveLockPermanently={(id) =>
+                    setNoteIdToUnlockPermanently(id)
+                  }
+                  onUploadImages={handleUploadImages}
+                  onRemoveImage={handleRemoveImage}
+                  onRemoveCoverImage={handleRemoveCoverImage}
+                  onUploadFiles={handleUploadFiles}
+                  onRemoveFile={handleRemoveFile}
+                  onPreviewFile={(att) => setPreviewAttachment(att)}
+                  onExportPdf={handleExportPdf}
+                  onExportDocx={handleExportDocx}
+                  onOpenLightbox={handleOpenNoteLightbox}
+                  onCreateNote={() => void createNoteRecord()}
+                  onBackMobile={() => setMobileShowEditor(false)}
+                />
+              )}
+            </div>
           )}
-        </div>
+        </>
       )}
 
       {/* Lightbox phóng to hình ảnh toàn màn hình */}

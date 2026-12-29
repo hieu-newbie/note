@@ -14,6 +14,7 @@ import {
   PanelLeftOpen,
   Pencil,
   Pin,
+  Sparkles,
   Sun,
   Trash2,
   X,
@@ -45,7 +46,9 @@ interface AppSidebarProps {
   activeFilter: ActiveFolderFilter;
   totalNotesCount: number;
   pinnedNotesCount: number;
+  aiChatCount: number;
   trashedNotesCount: number;
+  isOnline: boolean;
   folderNoteCounts: Record<string, number>;
   collapsed: boolean;
   mobileOpen: boolean;
@@ -70,7 +73,9 @@ export function AppSidebar({
   activeFilter,
   totalNotesCount,
   pinnedNotesCount,
+  aiChatCount,
   trashedNotesCount,
+  isOnline,
   folderNoteCounts,
   collapsed,
   mobileOpen,
@@ -124,6 +129,13 @@ export function AppSidebar({
         label: 'Yêu thích (Ghim)',
         count: pinnedNotesCount,
         icon: Pin,
+        activeBg: 'bg-accent-600',
+      },
+      {
+        id: 'ai-chat' as const,
+        label: 'Trò chuyện với AI',
+        count: aiChatCount,
+        icon: Sparkles,
         activeBg: 'bg-accent-600',
       },
       {
@@ -215,7 +227,13 @@ export function AppSidebar({
                     />
                   )}
                   <span className="relative z-10 flex min-w-0 items-center gap-2.5">
-                    <Icon className="h-4.5 w-4.5 shrink-0" />
+                    <Icon
+                      className={`h-4.5 w-4.5 shrink-0 ${
+                        !isActive && item.id === 'ai-chat'
+                          ? 'text-accent-600 dark:text-accent-400'
+                          : ''
+                      }`}
+                    />
                     {!isCompact && (
                       <span className="truncate">{item.label}</span>
                     )}
@@ -225,12 +243,22 @@ export function AppSidebar({
                       className={`relative z-10 rounded-full px-2 py-0.5 text-xs font-bold ${
                         isActive
                           ? 'bg-white/20 text-white'
-                          : item.id === 'trash' && item.count > 0
-                            ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
-                            : 'bg-stone-200/80 text-stone-600 dark:bg-zinc-800 dark:text-zinc-400'
+                          : item.id === 'ai-chat'
+                            ? !isOnline
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                              : 'bg-accent-600/12 text-accent-700 dark:bg-accent-500/20 dark:text-accent-300'
+                            : item.id === 'trash' && item.count > 0
+                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
+                              : 'bg-stone-200/80 text-stone-600 dark:bg-zinc-800 dark:text-zinc-400'
                       }`}
                     >
-                      {item.count}
+                      {item.id === 'ai-chat'
+                        ? !isOnline
+                          ? 'Offline'
+                          : item.count > 0
+                            ? item.count
+                            : 'AI'
+                        : item.count}
                     </span>
                   )}
                 </button>
