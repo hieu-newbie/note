@@ -1,7 +1,15 @@
-import { Image as ImageIcon, Paperclip, Pin, RotateCcw, Trash2 } from 'lucide-react';
+import { motion } from 'framer-motion';
+import {
+  Image as ImageIcon,
+  Paperclip,
+  Pin,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 import { useObjectUrl } from '../../hooks/useObjectUrl';
 import type { Folder, Note, ViewMode } from '../../types/notebook';
 import { formatRelativeTime } from '../../utils/formatters';
+import { LAYOUT_TRANSITION } from '../../utils/motionPresets';
 
 interface NoteListItemProps {
   note: Note;
@@ -28,7 +36,8 @@ export function NoteListItem({
 
   const title = note.title.trim() || 'Ghi chú chưa có tiêu đề';
   const excerpt =
-    note.contentText.trim() || 'Bắt đầu viết nội dung, chèn ảnh hoặc tài liệu...';
+    note.contentText.trim() ||
+    'Bắt đầu viết nội dung, chèn ảnh hoặc tài liệu...';
   const noteTags = Array.isArray(note.tags) ? note.tags : [];
 
   const trashActions = isTrashView && (
@@ -57,7 +66,12 @@ export function NoteListItem({
 
   if (viewMode === 'grid') {
     return (
-      <div
+      <motion.div
+        layout="position"
+        initial={{ opacity: 0, y: 6, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.96 }}
+        transition={LAYOUT_TRANSITION}
         role="button"
         tabIndex={0}
         onClick={() => onSelect(note.id)}
@@ -67,7 +81,7 @@ export function NoteListItem({
             onSelect(note.id);
           }
         }}
-        className={`t-press t-card group flex cursor-pointer flex-col overflow-hidden rounded-2xl border text-left transition ${
+        className={`t-press group flex cursor-pointer flex-col overflow-hidden rounded-2xl border text-left transition ${
           selected
             ? 'border-accent-500 bg-white shadow-md ring-2 ring-accent-500/20 dark:border-accent-400 dark:bg-zinc-900'
             : 'border-stone-200/80 bg-white/90 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900/80 dark:hover:border-zinc-700'
@@ -151,13 +165,18 @@ export function NoteListItem({
 
           {trashActions}
         </div>
-      </div>
+      </motion.div>
     );
   }
 
   // Chế độ Danh sách gọn (List)
   return (
-    <div
+    <motion.div
+      layout="position"
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.97 }}
+      transition={LAYOUT_TRANSITION}
       role="button"
       tabIndex={0}
       onClick={() => onSelect(note.id)}
@@ -167,7 +186,7 @@ export function NoteListItem({
           onSelect(note.id);
         }
       }}
-      className={`t-press t-card group relative flex w-full cursor-pointer flex-col rounded-2xl border p-3.5 text-left transition ${
+      className={`t-press group relative flex w-full cursor-pointer flex-col rounded-2xl border p-3.5 text-left transition ${
         selected
           ? 'border-accent-500/80 bg-white shadow-sm ring-1 ring-accent-500/25 dark:border-accent-400/70 dark:bg-zinc-900'
           : 'border-transparent bg-white/65 hover:border-stone-200/90 hover:bg-white dark:bg-zinc-900/45 dark:hover:border-zinc-800 dark:hover:bg-zinc-900/85'
@@ -262,6 +281,6 @@ export function NoteListItem({
       </div>
 
       {trashActions}
-    </div>
+    </motion.div>
   );
 }

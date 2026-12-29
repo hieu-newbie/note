@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import {
   ChevronDown,
   FileText,
@@ -20,6 +21,11 @@ import type {
   NoteTemplate,
   ViewMode,
 } from '../../types/notebook';
+import {
+  EASE_SMOOTH,
+  POPOVER_VARIANTS,
+  SPRING_TAB,
+} from '../../utils/motionPresets';
 import { NoteListItem } from './NoteListItem';
 
 interface NoteCollectionPaneProps {
@@ -126,11 +132,14 @@ export function NoteCollectionPane({
               <span>Dọn sạch thùng rác</span>
             </button>
           ) : (
-            <div ref={templateMenuRef} className="relative flex shrink-0 items-center">
+            <div
+              ref={templateMenuRef}
+              className="relative flex shrink-0 items-center"
+            >
               <button
                 type="button"
                 onClick={onCreateNote}
-                className="t-press flex min-h-[42px] items-center gap-1.5 rounded-l-2xl bg-accent-600 pl-3.5 pr-2.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-accent-700"
+                className="t-press flex min-h-[42px] items-center gap-1.5 rounded-l-2xl bg-accent-600 py-2 pl-3.5 pr-2.5 text-xs font-bold text-white shadow-sm hover:bg-accent-700"
               >
                 <Plus className="h-4 w-4 stroke-[2.5]" />
                 <span>Mới</span>
@@ -143,84 +152,107 @@ export function NoteCollectionPane({
                 aria-expanded={templateMenuOpen}
                 className="t-press flex min-h-[42px] w-9 items-center justify-center rounded-r-2xl border-l border-white/25 bg-accent-600 text-white shadow-sm hover:bg-accent-700"
               >
-                <ChevronDown className="h-4 w-4" />
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform duration-200 ${
+                    templateMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
 
-              {templateMenuOpen && (
-                <div className="glass-popover t-popover absolute right-0 top-12 z-40 w-72 rounded-2xl p-2 text-stone-900 dark:text-zinc-100">
-                  <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
-                    Tạo nhanh từ mẫu có sẵn
-                  </p>
-                  <div className="mt-1 space-y-1">
-                    {templates.map((tpl) => (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        onClick={() => {
-                          setTemplateMenuOpen(false);
-                          onCreateNoteFromTemplate(tpl);
-                        }}
-                        className="t-press flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-stone-100 dark:hover:bg-zinc-800"
-                      >
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent-50 text-base dark:bg-accent-500/15">
-                          {tpl.icon}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-stone-900 dark:text-zinc-100">
-                            {tpl.name}
-                          </p>
-                          <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-stone-500 dark:text-zinc-400">
-                            {tpl.description}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <AnimatePresence>
+                {templateMenuOpen && (
+                  <motion.div
+                    variants={POPOVER_VARIANTS}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    className="glass-popover absolute right-0 top-12 z-40 w-72 origin-top-right rounded-2xl p-2 text-stone-900 dark:text-zinc-100"
+                  >
+                    <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+                      Tạo nhanh từ mẫu có sẵn
+                    </p>
+                    <div className="mt-1 space-y-1">
+                      {templates.map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => {
+                            setTemplateMenuOpen(false);
+                            onCreateNoteFromTemplate(tpl);
+                          }}
+                          className="t-press flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-stone-100 dark:hover:bg-zinc-800"
+                        >
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent-50 text-base dark:bg-accent-500/15">
+                            {tpl.icon}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-stone-900 dark:text-zinc-100">
+                              {tpl.name}
+                            </p>
+                            <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-stone-500 dark:text-zinc-400">
+                              {tpl.description}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           )}
         </div>
 
-        {/* Chuyển Tab: Ghi chú / Thư viện ảnh (ẩn trong Thùng rác) */}
+        {/* Chuyển Tab: Ghi chú / Thư viện ảnh với nền trượt layoutId */}
         {!isTrashView && (
           <div
             role="tablist"
             aria-label="Chế độ nội dung thư mục"
             className="mt-3 grid grid-cols-2 rounded-2xl bg-stone-200/70 p-1 dark:bg-zinc-900/90"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'notes'}
-              onClick={() => onTabChange('notes')}
-              className={`t-press flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition ${
-                activeTab === 'notes'
-                  ? 'bg-white text-stone-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-50'
-                  : 'text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-              }`}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              <span>Ghi chú</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'gallery'}
-              onClick={() => onTabChange('gallery')}
-              className={`t-press flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition ${
-                activeTab === 'gallery'
-                  ? 'bg-white text-stone-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-50'
-                  : 'text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-              }`}
-            >
-              <Images className="h-3.5 w-3.5" />
-              <span>Thư viện ảnh ({galleryCount})</span>
-            </button>
+            {(
+              [
+                { id: 'notes' as const, label: 'Ghi chú', icon: FileText },
+                {
+                  id: 'gallery' as const,
+                  label: `Thư viện ảnh (${galleryCount})`,
+                  icon: Images,
+                },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const isSelected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => onTabChange(tab.id)}
+                  className={`relative flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
+                    isSelected
+                      ? 'text-stone-900 dark:text-zinc-50'
+                      : 'text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  {isSelected && (
+                    <motion.span
+                      layoutId="folder-tab-indicator"
+                      transition={SPRING_TAB}
+                      className="absolute inset-0 rounded-xl bg-white shadow-sm dark:bg-zinc-800"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{tab.label}</span>
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
 
-        {/* Ô tìm kiếm nhanh + Chuyển đổi List / Card Grid */}
+        {/* Ô tìm kiếm nhanh + Chuyển đổi List / Card Grid có nền trượt layoutId */}
         {(activeTab === 'notes' || isTrashView) && (
           <div className="mt-3 flex items-center gap-2">
             <div className="relative flex-1">
@@ -250,43 +282,64 @@ export function NoteCollectionPane({
               role="group"
               aria-label="Kiểu hiển thị ghi chú"
             >
-              <button
-                type="button"
-                onClick={() => onViewModeChange('list')}
-                title="Danh sách gọn (List)"
-                aria-label="Xem dạng danh sách"
-                aria-pressed={viewMode === 'list'}
-                className={`t-press flex h-[42px] w-[42px] items-center justify-center rounded-xl md:h-9 md:w-9 ${
-                  viewMode === 'list'
-                    ? 'bg-accent-600 text-white shadow-sm'
-                    : 'text-stone-500 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                }`}
-              >
-                <List className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onViewModeChange('grid')}
-                title="Lưới thẻ có ảnh bìa (Card Grid)"
-                aria-label="Xem dạng lưới thẻ"
-                aria-pressed={viewMode === 'grid'}
-                className={`t-press flex h-[42px] w-[42px] items-center justify-center rounded-xl md:h-9 md:w-9 ${
-                  viewMode === 'grid'
-                    ? 'bg-accent-600 text-white shadow-sm'
-                    : 'text-stone-500 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-                }`}
-              >
-                <LayoutGrid className="h-4 w-4" />
-              </button>
+              {(
+                [
+                  {
+                    id: 'list' as const,
+                    title: 'Danh sách gọn (List)',
+                    ariaLabel: 'Xem dạng danh sách',
+                    icon: List,
+                  },
+                  {
+                    id: 'grid' as const,
+                    title: 'Lưới thẻ có ảnh bìa (Card Grid)',
+                    ariaLabel: 'Xem dạng lưới thẻ',
+                    icon: LayoutGrid,
+                  },
+                ] as const
+              ).map((opt) => {
+                const Icon = opt.icon;
+                const active = viewMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onViewModeChange(opt.id)}
+                    title={opt.title}
+                    aria-label={opt.ariaLabel}
+                    aria-pressed={active}
+                    className={`relative flex h-[42px] w-[42px] items-center justify-center rounded-xl transition-colors md:h-9 md:w-9 ${
+                      active
+                        ? 'text-white'
+                        : 'text-stone-500 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="view-mode-indicator"
+                        transition={SPRING_TAB}
+                        className="absolute inset-0 rounded-xl bg-accent-600 shadow-sm"
+                      />
+                    )}
+                    <Icon className="relative z-10 h-4 w-4" />
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
       </div>
 
-      {/* Vùng cuộn danh sách ghi chú */}
+      {/* Vùng cuộn danh sách ghi chú & lưới thẻ với layout animation mượt */}
       <div className="flex-1 overflow-y-auto p-3">
         {notes.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center px-5 py-10 text-center">
+          <motion.div
+            key="empty-notes"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: EASE_SMOOTH }}
+            className="flex h-full flex-col items-center justify-center px-5 py-10 text-center"
+          >
             <div
               className={`flex h-14 w-14 items-center justify-center rounded-3xl ${
                 isTrashView
@@ -332,39 +385,36 @@ export function NoteCollectionPane({
                 <span>Tạo ghi chú mới</span>
               </button>
             ) : null}
-          </div>
-        ) : viewMode === 'grid' ? (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2">
-            {notes.map((note) => (
-              <NoteListItem
-                key={note.id}
-                note={note}
-                folder={note.folderId ? foldersMap[note.folderId] : undefined}
-                selected={note.id === selectedNoteId}
-                viewMode="grid"
-                isTrashView={isTrashView}
-                onSelect={onSelectNote}
-                onRestore={onRestoreNote}
-                onPermanentDelete={onPermanentDeleteNote}
-              />
-            ))}
-          </div>
+          </motion.div>
         ) : (
-          <div className="space-y-1.5">
-            {notes.map((note) => (
-              <NoteListItem
-                key={note.id}
-                note={note}
-                folder={note.folderId ? foldersMap[note.folderId] : undefined}
-                selected={note.id === selectedNoteId}
-                viewMode="list"
-                isTrashView={isTrashView}
-                onSelect={onSelectNote}
-                onRestore={onRestoreNote}
-                onPermanentDelete={onPermanentDeleteNote}
-              />
-            ))}
-          </div>
+          <LayoutGroup id="note-collection-layout">
+            <motion.div
+              layout="position"
+              className={
+                viewMode === 'grid'
+                  ? 'grid grid-cols-2 gap-2.5'
+                  : 'space-y-1.5'
+              }
+            >
+              <AnimatePresence mode="popLayout" initial={false}>
+                {notes.map((note) => (
+                  <NoteListItem
+                    key={note.id}
+                    note={note}
+                    folder={
+                      note.folderId ? foldersMap[note.folderId] : undefined
+                    }
+                    selected={note.id === selectedNoteId}
+                    viewMode={viewMode}
+                    isTrashView={isTrashView}
+                    onSelect={onSelectNote}
+                    onRestore={onRestoreNote}
+                    onPermanentDelete={onPermanentDeleteNote}
+                  />
+                ))}
+              </AnimatePresence>
+            </motion.div>
+          </LayoutGroup>
         )}
       </div>
     </section>

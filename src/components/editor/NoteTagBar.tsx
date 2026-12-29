@@ -1,5 +1,7 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Hash, Plus, X } from 'lucide-react';
+import { EASE_SMOOTH, POPOVER_VARIANTS } from '../../utils/motionPresets';
 
 interface NoteTagBarProps {
   tags: string[];
@@ -72,24 +74,31 @@ export function NoteTagBar({
         <Hash className="h-3.5 w-3.5" />
       </span>
 
-      {tags.map((tag) => (
-        <span
-          key={tag}
-          className="inline-flex items-center gap-1 rounded-full bg-accent-50 px-2.5 py-1 text-xs font-semibold text-accent-700 ring-1 ring-accent-200/80 dark:bg-accent-500/15 dark:text-accent-300 dark:ring-accent-500/30"
-        >
-          <span>#{tag}</span>
-          {!disabled && (
-            <button
-              type="button"
-              onClick={() => removeTag(tag)}
-              aria-label={`Xóa thẻ ${tag}`}
-              className="flex h-4 w-4 items-center justify-center rounded-full text-accent-600/80 transition hover:bg-accent-200/80 hover:text-accent-900 dark:text-accent-300 dark:hover:bg-accent-500/30 dark:hover:text-white"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          )}
-        </span>
-      ))}
+      <AnimatePresence initial={false}>
+        {tags.map((tag) => (
+          <motion.span
+            key={tag}
+            layout="position"
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.88 }}
+            transition={{ duration: 0.15, ease: EASE_SMOOTH }}
+            className="inline-flex items-center gap-1 rounded-full bg-accent-50 px-2.5 py-1 text-xs font-semibold text-accent-700 ring-1 ring-accent-200/80 dark:bg-accent-500/15 dark:text-accent-300 dark:ring-accent-500/30"
+          >
+            <span>#{tag}</span>
+            {!disabled && (
+              <button
+                type="button"
+                onClick={() => removeTag(tag)}
+                aria-label={`Xóa thẻ ${tag}`}
+                className="flex h-4 w-4 items-center justify-center rounded-full text-accent-600/80 transition hover:bg-accent-200/80 hover:text-accent-900 dark:text-accent-300 dark:hover:bg-accent-500/30 dark:hover:text-white"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </motion.span>
+        ))}
+      </AnimatePresence>
 
       {!disabled && (
         <div className="relative flex items-center">
@@ -123,26 +132,34 @@ export function NoteTagBar({
             </button>
           )}
 
-          {focused && suggestions.length > 0 && (
-            <div className="glass-popover t-popover absolute left-0 top-8 z-30 flex min-w-[200px] flex-wrap gap-1 rounded-2xl p-2">
-              <span className="w-full px-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-zinc-500">
-                Thẻ gợi ý
-              </span>
-              {suggestions.map((sug) => (
-                <button
-                  key={sug}
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    commitTag(sug);
-                  }}
-                  className="t-press rounded-full bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-accent-100 hover:text-accent-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-accent-500/20 dark:hover:text-accent-200"
-                >
-                  #{sug}
-                </button>
-              ))}
-            </div>
-          )}
+          <AnimatePresence>
+            {focused && suggestions.length > 0 && (
+              <motion.div
+                variants={POPOVER_VARIANTS}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="glass-popover absolute left-0 top-8 z-30 flex min-w-[200px] origin-top-left flex-wrap gap-1 rounded-2xl p-2"
+              >
+                <span className="w-full px-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-zinc-500">
+                  Thẻ gợi ý
+                </span>
+                {suggestions.map((sug) => (
+                  <button
+                    key={sug}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      commitTag(sug);
+                    }}
+                    className="t-press rounded-full bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-700 hover:bg-accent-100 hover:text-accent-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-accent-500/20 dark:hover:text-accent-200"
+                  >
+                    #{sug}
+                  </button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       )}
     </div>

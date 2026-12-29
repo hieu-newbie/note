@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
-import { EditorContent, useEditor } from '@tiptap/react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type DragEvent,
+} from 'react';
+import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Underline } from '@tiptap/extension-underline';
 import { TextStyle } from '@tiptap/extension-text-style';
@@ -13,9 +20,9 @@ import { TableRow } from '@tiptap/extension-table-row';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { TableHeader } from '@tiptap/extension-table-header';
 import { Placeholder } from '@tiptap/extension-placeholder';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
-  BookOpen,
   Check,
   ChevronDown,
   Download,
@@ -42,6 +49,12 @@ import {
   type PaperStyle,
 } from '../../types/notebook';
 import { countWords, formatFullDateTime } from '../../utils/formatters';
+import {
+  BACKDROP_VARIANTS,
+  NOTE_SWITCH_VARIANTS,
+  POPOVER_VARIANTS,
+  SPRING_TAB,
+} from '../../utils/motionPresets';
 import { NotebookCodeBlock } from './NotebookCodeBlock';
 import { NotebookImageNode } from './NotebookImageNode';
 import { NoteAttachmentsTray } from './NoteAttachmentsTray';
@@ -111,6 +124,222 @@ const INITIAL_SLASH_STATE: SlashState = {
   selectedIndex: 0,
 };
 
+interface NotePaperSheetProps {
+  note: Note;
+  isTrashed: boolean;
+  saveState: 'saved' | 'saving';
+  allExistingTags: string[];
+  fileAttachments: Attachment[];
+  editor: Editor | null;
+  onMountSync: (note: Note) => void;
+  onTitleEdit: (noteId: string, nextTitle: string) => void;
+  onChangeTags: (noteId: string, nextTags: string[]) => void;
+  onChangePaperStyle: (noteId: string, style: PaperStyle) => void;
+  onPickCover: () => void;
+  onRemoveCover: (noteId: string) => void;
+  onOpenLightbox: (attachmentId: string, caption?: string) => void;
+  onUploadFiles: (noteId: string, files: File[]) => Promise<void>;
+  onPreviewFile: (attachment: Attachment) => void;
+  onRemoveFile: (noteId: string, attachmentId: string) => Promise<void>;
+}
+
+/**
+ * Tờ giấy sổ tay được bọc trong AnimatePresence mode="wait" (key={note.id}).
+ * Khi chuyển ghi chú: tờ cũ fade + trượt nhẹ -4px trong 90ms (với props đóng băng không chớp nội dung),
+ * rồi tờ mới gắn DOM Tiptap đồng bộ trước khi vẽ và fade + trượt 6px -> 0 trong 180ms.
+ */
+function NotePaperSheet({
+  note,
+  isTrashed,
+  saveState,
+  allExistingTags,
+  fileAttachments,
+  editor,
+  onMountSync,
+  onTitleEdit,
+  onChangeTags,
+  onChangePaperStyle,
+  onPickCover,
+  onRemoveCover,
+  onOpenLightbox,
+  onUploadFiles,
+  onPreviewFile,
+  onRemoveFile,
+}: NotePaperSheetProps) {
+  const [localTitle, setLocalTitle] = useState(note.title);
+  const { url: coverUrl } = useObjectUrl(note.coverImageId);
+
+  const onMountSyncRef = useRef(onMountSync);
+  onMountSyncRef.current = onMountSync;
+
+  const initialNoteRef = useRef(note);
+
+  useLayoutEffect(() => {
+    if (!editor) return;
+    onMountSyncRef.current(initialNoteRef.current);
+  }, [editor]);
+
+  const paperStyle: PaperStyle = note.paperStyle || 'plain';
+  const paperClass =
+    paperStyle === 'lined'
+      ? 'paper-lined'
+      : paperStyle === 'dot'
+        ? 'paper-dot'
+        : 'paper-plain';
+
+  const wordCount = countWords(editor?.getText() ?? note.contentText);
+  const noteTags = Array.isArray(note.tags) ? note.tags : [];
+
+  return (
+    <motion.article
+      variants={NOTE_SWITCH_VARIANTS}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+      className={`overflow-hidden rounded-3xl border border-stone-200/85 bg-[#ffffff] shadow-sheet transition-colors duration-200 dark:border-zinc-800/90 dark:bg-[#17171d] dark:shadow-sheet-dark ${paperClass}`}
+    >
+      {/* Ảnh bìa trang ghi chú (nếu có) */}
+      {coverUrl && (
+        <div className="group relative h-48 w-full overflow-hidden border-b border-stone-200/70 bg-stone-100 dark:border-zinc-800 dark:bg-zinc-900 sm:h-60">
+          <img
+            src={coverUrl}
+            alt="Ảnh bìa trang ghi chú"
+            onClick={() => {
+              if (note.coverImageId) {
+                onOpenLightbox(note.coverImageId, localTitle || 'Ảnh bìa');
+              }
+            }}
+            className="h-full w-full cursor-zoom-in object-cover"
+          />
+          {!isTrashed && (
+            <div className="glass-hud absolute right-3 top-3 flex items-center gap-1.5 rounded-2xl p-1 text-white opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">
+              <button
+                type="button"
+                onClick={onPickCover}
+                className="t-press flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold hover:bg-white/15"
+              >
+                <ImagePlus className="h-3.5 w-3.5" />
+                <span>Đổi bìa</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onRemoveCover(note.id)}
+                aria-label="Gỡ ảnh bìa"
+                className="t-press flex h-8 w-8 items-center justify-center rounded-xl text-rose-300 hover:bg-rose-500/30 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="px-5 py-6 sm:px-10 sm:py-9">
+        {/* Tiêu đề ghi chú */}
+        <input
+          type="text"
+          readOnly={isTrashed}
+          value={localTitle}
+          onChange={(e) => {
+            const val = e.target.value;
+            setLocalTitle(val);
+            onTitleEdit(note.id, val);
+          }}
+          placeholder="Tiêu đề trang sổ tay..."
+          aria-label="Tiêu đề ghi chú"
+          className="w-full bg-transparent text-2xl font-extrabold tracking-tight text-stone-900 outline-none placeholder:text-stone-300 dark:text-zinc-50 dark:placeholder:text-zinc-700 sm:text-3xl"
+        />
+
+        {/* Khu vực gắn / xóa nhiều Thẻ (Tags) ngay dưới tiêu đề */}
+        <NoteTagBar
+          tags={noteTags}
+          allExistingTags={allExistingTags}
+          disabled={isTrashed}
+          onChangeTags={(nextTags) => onChangeTags(note.id, nextTags)}
+        />
+
+        {/* Thanh meta + Nút chọn Kiểu giấy (Trơn / Kẻ ngang / Lưới chấm) trượt mượt bằng layoutId */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-b border-stone-200/75 pb-4 text-xs text-stone-500 dark:border-zinc-800/80 dark:text-zinc-400">
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
+            <span>Cập nhật: {formatFullDateTime(note.updatedAt)}</span>
+            <span>{wordCount} từ</span>
+            {!isTrashed && (
+              <span className="hidden text-stone-400 dark:text-zinc-500 xl:inline">
+                • Gõ{' '}
+                <kbd className="rounded bg-stone-100 px-1 py-0.5 font-mono text-[10px] dark:bg-zinc-800">
+                  /
+                </kbd>{' '}
+                chèn nhanh
+              </span>
+            )}
+            {!isTrashed && (
+              <span className="sm:hidden">
+                {saveState === 'saving' ? '• Đang lưu...' : '• Đã lưu'}
+              </span>
+            )}
+          </div>
+
+          {!isTrashed && (
+            <div
+              role="group"
+              aria-label="Kiểu giấy sổ tay"
+              className="inline-flex items-center rounded-xl bg-stone-100/90 p-0.5 ring-1 ring-stone-200/70 dark:bg-zinc-900/90 dark:ring-zinc-800"
+            >
+              {PAPER_STYLE_OPTIONS.map((opt) => {
+                const active = paperStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onChangePaperStyle(note.id, opt.id)}
+                    className={`relative rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      active
+                        ? 'text-accent-700 dark:text-accent-200'
+                        : 'text-stone-500 hover:text-stone-800 dark:text-zinc-400 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="paper-style-indicator"
+                        transition={SPRING_TAB}
+                        className="absolute inset-0 rounded-lg bg-white shadow-sm ring-1 ring-stone-200/80 dark:bg-zinc-800 dark:ring-zinc-700"
+                      />
+                    )}
+                    <span className="relative z-10 whitespace-nowrap">
+                      {opt.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Nội dung Rich-Text Tiptap v3 */}
+        <div className="atelier-editor mt-5">
+          <EditorContent editor={editor} />
+        </div>
+
+        {/* Khu vực đính kèm tài liệu .pdf / .docx */}
+        {(!isTrashed || fileAttachments.length > 0) && (
+          <NoteAttachmentsTray
+            attachments={fileAttachments}
+            readOnly={isTrashed}
+            onUploadFiles={(files) =>
+              isTrashed ? Promise.resolve() : onUploadFiles(note.id, files)
+            }
+            onPreviewFile={onPreviewFile}
+            onRemoveFile={(attId) =>
+              isTrashed ? Promise.resolve() : onRemoveFile(note.id, attId)
+            }
+          />
+        )}
+      </div>
+    </motion.article>
+  );
+}
+
 export function NoteStudioEditor({
   note,
   folders,
@@ -134,11 +363,9 @@ export function NoteStudioEditor({
 }: NoteStudioEditorProps) {
   const isTrashed = Boolean(note && typeof note.deletedAt === 'number');
 
-  const [title, setTitle] = useState(note?.title ?? '');
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
   const [dragActive, setDragActive] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [paperMenuOpen, setPaperMenuOpen] = useState(false);
   const [exportingType, setExportingType] = useState<'pdf' | 'docx' | null>(
     null
   );
@@ -148,7 +375,6 @@ export function NoteStudioEditor({
   const coverInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
-  const paperMenuRef = useRef<HTMLDivElement>(null);
   const dragDepthRef = useRef(0);
 
   const saveTimerRef = useRef<number | null>(null);
@@ -168,8 +394,7 @@ export function NoteStudioEditor({
   const isTrashedRef = useRef(isTrashed);
   isTrashedRef.current = isTrashed;
 
-  const titleRef = useRef(title);
-  titleRef.current = title;
+  const titleRef = useRef(note?.title ?? '');
 
   const slashStateRef = useRef(slashState);
   slashStateRef.current = slashState;
@@ -182,8 +407,6 @@ export function NoteStudioEditor({
 
   const onUploadImagesRef = useRef(onUploadImages);
   onUploadImagesRef.current = onUploadImages;
-
-  const { url: coverUrl } = useObjectUrl(note?.coverImageId);
 
   const filteredSlashItems = filterSlashCommands(slashState.query);
   const filteredSlashItemsRef = useRef(filteredSlashItems);
@@ -227,23 +450,31 @@ export function NoteStudioEditor({
     [flushPendingSave]
   );
 
-  // Đóng dropdown khi bấm ra ngoài
+  // Đóng dropdown xuất file khi bấm ra ngoài
   useEffect(() => {
-    if (!exportMenuOpen && !paperMenuOpen) return;
+    if (!exportMenuOpen) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (exportMenuRef.current && !exportMenuRef.current.contains(target)) {
         setExportMenuOpen(false);
       }
-      if (paperMenuRef.current && !paperMenuRef.current.contains(target)) {
-        setPaperMenuOpen(false);
-      }
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [exportMenuOpen, paperMenuOpen]);
+  }, [exportMenuOpen]);
 
-  // Lưu ngay lập tức nếu component unmount khi đang chờ debounce
+  // Ngay lập tức xả bản nháp auto-save của ghi chú cũ mỗi khi đổi sang ghi chú khác
+  useEffect(() => {
+    void flushPendingSave();
+    setSlashState(INITIAL_SLASH_STATE);
+    if (!note) {
+      loadedNoteIdRef.current = null;
+      titleRef.current = '';
+      setSaveState('saved');
+    }
+  }, [note?.id, flushPendingSave]);
+
+  // Lưu ngay nếu component unmount khi đang chờ debounce
   useEffect(() => {
     return () => {
       void flushPendingSave();
@@ -388,6 +619,27 @@ export function NoteStudioEditor({
   const editorRef = useRef(editor);
   editorRef.current = editor;
 
+  // Đồng bộ nội dung Tiptap đúng lúc tờ giấy mới mount trong AnimatePresence mode="wait"
+  const handleMountSync = useCallback(
+    (targetNote: Note) => {
+      const ed = editorRef.current;
+      if (!ed || ed.isDestroyed) return;
+      isSyncingContentRef.current = true;
+      try {
+        loadedNoteIdRef.current = targetNote.id;
+        titleRef.current = targetNote.title;
+        setSaveState('saved');
+        setSlashState(INITIAL_SLASH_STATE);
+        ed.commands.setContent(targetNote.contentHtml || '', {
+          emitUpdate: false,
+        });
+      } finally {
+        isSyncingContentRef.current = false;
+      }
+    },
+    []
+  );
+
   // Cập nhật chế độ chỉ đọc khi xem ghi chú trong Thùng rác
   useEffect(() => {
     if (!editor) return;
@@ -484,37 +736,6 @@ export function NoteStudioEditor({
     [editor]
   );
 
-  // Đồng bộ nội dung an toàn khi người dùng chuyển sang ghi chú khác (chống ghi đè chéo)
-  useEffect(() => {
-    if (!editor) return;
-    if (!note) {
-      void flushPendingSave();
-      loadedNoteIdRef.current = null;
-      titleRef.current = '';
-      setTitle('');
-      setSaveState('saved');
-      setSlashState(INITIAL_SLASH_STATE);
-      return;
-    }
-
-    if (loadedNoteIdRef.current !== note.id) {
-      void flushPendingSave();
-      isSyncingContentRef.current = true;
-      try {
-        loadedNoteIdRef.current = note.id;
-        titleRef.current = note.title;
-        setTitle(note.title);
-        setSaveState('saved');
-        setSlashState(INITIAL_SLASH_STATE);
-        editor.commands.setContent(note.contentHtml || '', {
-          emitUpdate: false,
-        });
-      } finally {
-        isSyncingContentRef.current = false;
-      }
-    }
-  }, [editor, note, flushPendingSave]);
-
   const insertUploadedImages = useCallback(
     async (files: File[]) => {
       if (!note || !editor || files.length === 0 || isTrashed) return;
@@ -535,18 +756,21 @@ export function NoteStudioEditor({
     [note, editor, isTrashed, onUploadImages]
   );
 
-  const handleTitleChange = (nextTitle: string) => {
-    if (isTrashed || isSyncingContentRef.current) return;
-    setTitle(nextTitle);
-    titleRef.current = nextTitle;
-    if (!note || !editor || loadedNoteIdRef.current !== note.id) return;
-    scheduleAutoSave({
-      noteId: note.id,
-      title: nextTitle,
-      contentHtml: editor.getHTML(),
-      contentText: editor.getText(),
-    });
-  };
+  const handleTitleEdit = useCallback(
+    (noteId: string, nextTitle: string) => {
+      if (isTrashedRef.current || isSyncingContentRef.current) return;
+      const ed = editorRef.current;
+      if (!ed || loadedNoteIdRef.current !== noteId) return;
+      titleRef.current = nextTitle;
+      scheduleAutoSave({
+        noteId,
+        title: nextTitle,
+        contentHtml: ed.getHTML(),
+        contentText: ed.getText(),
+      });
+    },
+    [scheduleAutoSave]
+  );
 
   const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -623,41 +847,34 @@ export function NoteStudioEditor({
   if (!note) {
     return (
       <main className="flex h-full flex-col items-center justify-center bg-[#f4f1ea] p-8 text-center dark:bg-[#0d0d11]">
-        <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-white shadow-sheet dark:bg-zinc-900 dark:shadow-sheet-dark">
-          <NotebookPen className="h-9 w-9 text-accent-600 dark:text-accent-400" />
-        </div>
-        <h2 className="mt-5 text-xl font-extrabold text-stone-900 dark:text-zinc-50">
-          Chào mừng trở lại bàn viết
-        </h2>
-        <p className="mt-2 max-w-sm text-sm leading-relaxed text-stone-500 dark:text-zinc-400">
-          Chọn một ghi chú từ cột bên cạnh hoặc mở trang sổ tay mới để bắt đầu
-          ghi chép, chèn ảnh và đính kèm tài liệu.
-        </p>
-        <button
-          type="button"
-          onClick={onCreateNote}
-          className="t-press mt-6 flex min-h-[46px] items-center gap-2 rounded-2xl bg-accent-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-accent-700"
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="flex flex-col items-center"
         >
-          <Plus className="h-4.5 w-4.5" />
-          <span>Tạo ghi chú mới</span>
-        </button>
+          <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-white shadow-sheet dark:bg-zinc-900 dark:shadow-sheet-dark">
+            <NotebookPen className="h-9 w-9 text-accent-600 dark:text-accent-400" />
+          </div>
+          <h2 className="mt-5 text-xl font-extrabold text-stone-900 dark:text-zinc-50">
+            Chào mừng trở lại bàn viết
+          </h2>
+          <p className="mt-2 max-w-sm text-sm leading-relaxed text-stone-500 dark:text-zinc-400">
+            Chọn một ghi chú từ cột bên cạnh hoặc mở trang sổ tay mới để bắt đầu
+            ghi chép, chèn ảnh và đính kèm tài liệu.
+          </p>
+          <button
+            type="button"
+            onClick={onCreateNote}
+            className="t-press mt-6 flex min-h-[46px] items-center gap-2 rounded-2xl bg-accent-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-accent-700"
+          >
+            <Plus className="h-4.5 w-4.5" />
+            <span>Tạo ghi chú mới</span>
+          </button>
+        </motion.div>
       </main>
     );
   }
-
-  const paperStyle: PaperStyle = note.paperStyle || 'plain';
-  const paperClass =
-    paperStyle === 'lined'
-      ? 'paper-lined'
-      : paperStyle === 'dot'
-        ? 'paper-dot'
-        : 'paper-plain';
-
-  const currentPaperMeta =
-    PAPER_STYLE_OPTIONS.find((p) => p.id === paperStyle) ??
-    PAPER_STYLE_OPTIONS[0];
-  const wordCount = countWords(editor?.getText() ?? note.contentText);
-  const noteTags = Array.isArray(note.tags) ? note.tags : [];
 
   return (
     <main
@@ -723,7 +940,7 @@ export function NoteStudioEditor({
             <ArrowLeft className="h-5 w-5" />
           </button>
 
-          {/* Ô chọn thư mục đã được nới rộng để không cắt tên quá sớm */}
+          {/* Ô chọn thư mục rộng rãi hiển thị rõ tên thư mục */}
           <div className="relative flex min-w-0 items-center">
             <FolderIcon className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-stone-500 dark:text-zinc-400" />
             <select
@@ -735,7 +952,7 @@ export function NoteStudioEditor({
                   folderId: e.target.value || null,
                 })
               }
-              className="min-h-[40px] min-w-[175px] max-w-[235px] cursor-pointer appearance-none rounded-xl border border-stone-200/90 bg-white py-1.5 pl-8 pr-8 text-xs font-semibold text-stone-700 outline-none transition hover:border-stone-300 focus:border-accent-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 xl:min-w-[215px] xl:max-w-[295px]"
+              className="min-h-[40px] min-w-[185px] max-w-[260px] cursor-pointer appearance-none rounded-xl border border-stone-200/90 bg-white py-1.5 pl-8 pr-8 text-xs font-semibold text-stone-700 outline-none transition hover:border-stone-300 focus:border-accent-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 sm:min-w-[225px] sm:max-w-[310px]"
             >
               <option value="">Chưa phân loại</option>
               {folders.map((folder) => (
@@ -751,7 +968,7 @@ export function NoteStudioEditor({
           {!isTrashed && (
             <span
               aria-live="polite"
-              className={`hidden shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${
+              className={`hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold sm:inline-flex ${
                 saveState === 'saving'
                   ? 'bg-amber-100/90 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                   : 'bg-emerald-100/80 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
@@ -794,64 +1011,6 @@ export function NoteStudioEditor({
           </div>
         ) : (
           <div className="flex items-center gap-1.5">
-            {/* Chọn 3 nền giấy sổ tay */}
-            <div ref={paperMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setPaperMenuOpen((prev) => !prev)}
-                title="Đổi nền giấy sổ tay"
-                className="t-press flex min-h-[42px] min-w-[42px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-stone-200/90 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 md:min-h-[40px]"
-              >
-                <BookOpen className="h-3.5 w-3.5 shrink-0 text-accent-600 dark:text-accent-400" />
-                <span className="hidden xl:inline">{currentPaperMeta.label}</span>
-              </button>
-
-              {paperMenuOpen && (
-                <div className="glass-popover t-popover absolute right-0 top-12 z-30 w-56 rounded-2xl p-2.5">
-                  <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
-                    Nền giấy sổ tay
-                  </p>
-                  <div className="space-y-1">
-                    {PAPER_STYLE_OPTIONS.map((opt) => {
-                      const active = paperStyle === opt.id;
-                      const previewCls =
-                        opt.id === 'lined'
-                          ? 'paper-lined'
-                          : opt.id === 'dot'
-                            ? 'paper-dot'
-                            : 'paper-plain';
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            void onUpdateNote(note.id, { paperStyle: opt.id });
-                            setPaperMenuOpen(false);
-                          }}
-                          className={`t-press flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
-                            active
-                              ? 'bg-accent-50 text-accent-700 ring-1 ring-accent-500 dark:bg-accent-500/20 dark:text-accent-200'
-                              : 'text-stone-700 hover:bg-stone-100 dark:text-zinc-200 dark:hover:bg-zinc-800'
-                          }`}
-                        >
-                          <span
-                            className={`h-8 w-8 shrink-0 rounded-lg border border-stone-300/80 bg-white dark:border-zinc-700 dark:bg-zinc-900 ${previewCls}`}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-bold">{opt.label}</p>
-                            <p className="truncate text-[11px] text-stone-500 dark:text-zinc-400">
-                              {opt.description}
-                            </p>
-                          </div>
-                          {active && <Check className="h-3.5 w-3.5 shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
             {/* Chọn Ảnh bìa */}
             <button
               type="button"
@@ -880,7 +1039,9 @@ export function NoteStudioEditor({
                   : 'border-stone-200/90 bg-white text-stone-600 hover:bg-stone-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800'
               }`}
             >
-              <Pin className={`h-4 w-4 ${note.isPinned ? 'fill-current' : ''}`} />
+              <Pin
+                className={`h-4 w-4 ${note.isPinned ? 'fill-current' : ''}`}
+              />
             </button>
 
             {/* Xuất PDF / DOCX */}
@@ -905,36 +1066,44 @@ export function NoteStudioEditor({
                 </span>
               </button>
 
-              {exportMenuOpen && (
-                <div className="glass-popover t-popover absolute right-0 top-12 z-30 w-56 rounded-2xl p-1.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleRunExport('pdf')}
-                    className="t-press flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-stone-800 hover:bg-stone-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
+              <AnimatePresence>
+                {exportMenuOpen && (
+                  <motion.div
+                    variants={POPOVER_VARIANTS}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    className="glass-popover absolute right-0 top-12 z-30 w-56 origin-top-right rounded-2xl p-1.5"
                   >
-                    <FileDown className="h-4 w-4 text-rose-500" />
-                    <div>
-                      <p>Xuất sang PDF (.pdf)</p>
-                      <p className="text-[10px] font-normal text-stone-500 dark:text-zinc-400">
-                        Giữ chuẩn dấu tiếng Việt &amp; ảnh
-                      </p>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleRunExport('docx')}
-                    className="t-press flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-stone-800 hover:bg-stone-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
-                  >
-                    <FileText className="h-4 w-4 text-sky-500" />
-                    <div>
-                      <p>Xuất sang Word (.docx)</p>
-                      <p className="text-[10px] font-normal text-stone-500 dark:text-zinc-400">
-                        Checklist, bảng &amp; ảnh PNG nhúng
-                      </p>
-                    </div>
-                  </button>
-                </div>
-              )}
+                    <button
+                      type="button"
+                      onClick={() => void handleRunExport('pdf')}
+                      className="t-press flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-stone-800 hover:bg-stone-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
+                    >
+                      <FileDown className="h-4 w-4 text-rose-500" />
+                      <div>
+                        <p>Xuất sang PDF (.pdf)</p>
+                        <p className="text-[10px] font-normal text-stone-500 dark:text-zinc-400">
+                          Giữ chuẩn dấu tiếng Việt &amp; ảnh
+                        </p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRunExport('docx')}
+                      className="t-press flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-stone-800 hover:bg-stone-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
+                    >
+                      <FileText className="h-4 w-4 text-sky-500" />
+                      <div>
+                        <p>Xuất sang Word (.docx)</p>
+                        <p className="text-[10px] font-normal text-stone-500 dark:text-zinc-400">
+                          Checklist, bảng &amp; ảnh PNG nhúng
+                        </p>
+                      </div>
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             {/* Chuyển ghi chú vào Thùng rác */}
@@ -973,108 +1142,33 @@ export function NoteStudioEditor({
           />
         )}
 
-        {/* Tờ giấy sổ tay nổi trên nền studio */}
+        {/* Chuyển đổi mượt (fade + trượt nhẹ 6px) khi đổi ghi chú */}
         <div className="mx-auto max-w-4xl px-3 pb-16 pt-4 sm:px-6 sm:pt-5">
-          <article
-            className={`overflow-hidden rounded-3xl border border-stone-200/85 bg-[#ffffff] shadow-sheet dark:border-zinc-800/90 dark:bg-[#17171d] dark:shadow-sheet-dark ${paperClass}`}
-          >
-            {/* Ảnh bìa trang ghi chú (nếu có) */}
-            {coverUrl && (
-              <div className="group relative h-48 w-full overflow-hidden border-b border-stone-200/70 bg-stone-100 dark:border-zinc-800 dark:bg-zinc-900 sm:h-60">
-                <img
-                  src={coverUrl}
-                  alt="Ảnh bìa trang ghi chú"
-                  onClick={() => {
-                    if (note.coverImageId) {
-                      onOpenLightbox(note.coverImageId, title || 'Ảnh bìa');
-                    }
-                  }}
-                  className="h-full w-full cursor-zoom-in object-cover"
-                />
-                {!isTrashed && (
-                  <div className="glass-hud absolute right-3 top-3 flex items-center gap-1.5 rounded-2xl p-1 text-white opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">
-                    <button
-                      type="button"
-                      onClick={() => coverInputRef.current?.click()}
-                      className="t-press flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold hover:bg-white/15"
-                    >
-                      <ImagePlus className="h-3.5 w-3.5" />
-                      <span>Đổi bìa</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void onRemoveCoverImage(note.id)}
-                      aria-label="Gỡ ảnh bìa"
-                      className="t-press flex h-8 w-8 items-center justify-center rounded-xl text-rose-300 hover:bg-rose-500/30 hover:text-white"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="px-5 py-6 sm:px-10 sm:py-9">
-              {/* Tiêu đề ghi chú */}
-              <input
-                type="text"
-                readOnly={isTrashed}
-                value={title}
-                onChange={(e) => handleTitleChange(e.target.value)}
-                placeholder="Tiêu đề trang sổ tay..."
-                aria-label="Tiêu đề ghi chú"
-                className="w-full bg-transparent text-2xl font-extrabold tracking-tight text-stone-900 outline-none placeholder:text-stone-300 dark:text-zinc-50 dark:placeholder:text-zinc-700 sm:text-3xl"
-              />
-
-              {/* Khu vực gắn / xóa nhiều Thẻ (Tags) ngay dưới tiêu đề */}
-              <NoteTagBar
-                tags={noteTags}
-                allExistingTags={allExistingTags}
-                disabled={isTrashed}
-                onChangeTags={(nextTags) =>
-                  void onUpdateNote(note.id, { tags: nextTags })
-                }
-              />
-
-              {/* Thông tin meta nhẹ */}
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-stone-200/75 pb-4 text-xs text-stone-500 dark:border-zinc-800/80 dark:text-zinc-400">
-                <span>Cập nhật: {formatFullDateTime(note.updatedAt)}</span>
-                <span>{wordCount} từ</span>
-                {!isTrashed && (
-                  <span className="hidden text-stone-400 dark:text-zinc-500 md:inline">
-                    • Gõ <kbd className="rounded bg-stone-100 px-1 py-0.5 font-mono text-[10px] dark:bg-zinc-800">/</kbd> để chèn khối nhanh
-                  </span>
-                )}
-                {!isTrashed && (
-                  <span className="sm:hidden">
-                    {saveState === 'saving' ? '• Đang lưu...' : '• Đã lưu'}
-                  </span>
-                )}
-              </div>
-
-              {/* Nội dung Rich-Text Tiptap v3 */}
-              <div className="atelier-editor mt-5">
-                <EditorContent editor={editor} />
-              </div>
-
-              {/* Khu vực đính kèm tài liệu .pdf / .docx */}
-              {(!isTrashed || fileAttachments.length > 0) && (
-                <NoteAttachmentsTray
-                  attachments={fileAttachments}
-                  readOnly={isTrashed}
-                  onUploadFiles={(files) =>
-                    isTrashed ? Promise.resolve() : onUploadFiles(note.id, files)
-                  }
-                  onPreviewFile={onPreviewFile}
-                  onRemoveFile={(attId) =>
-                    isTrashed
-                      ? Promise.resolve()
-                      : onRemoveFile(note.id, attId)
-                  }
-                />
-              )}
-            </div>
-          </article>
+          <AnimatePresence mode="wait" initial={false}>
+            <NotePaperSheet
+              key={note.id}
+              note={note}
+              isTrashed={isTrashed}
+              saveState={saveState}
+              allExistingTags={allExistingTags}
+              fileAttachments={fileAttachments}
+              editor={editor}
+              onMountSync={handleMountSync}
+              onTitleEdit={handleTitleEdit}
+              onChangeTags={(noteId, nextTags) =>
+                void onUpdateNote(noteId, { tags: nextTags })
+              }
+              onChangePaperStyle={(noteId, style) =>
+                void onUpdateNote(noteId, { paperStyle: style })
+              }
+              onPickCover={() => coverInputRef.current?.click()}
+              onRemoveCover={(noteId) => void onRemoveCoverImage(noteId)}
+              onOpenLightbox={onOpenLightbox}
+              onUploadFiles={onUploadFiles}
+              onPreviewFile={onPreviewFile}
+              onRemoveFile={onRemoveFile}
+            />
+          </AnimatePresence>
         </div>
       </div>
 
@@ -1091,22 +1185,36 @@ export function NoteStudioEditor({
       />
 
       {/* Lớp phủ Dropzone Liquid Glass khi kéo thả ảnh hoặc tài liệu vào trang */}
-      {dragActive && !isTrashed && (
-        <div className="glass-backdrop t-backdrop pointer-events-none absolute inset-0 z-40 flex items-center justify-center p-6">
-          <div className="glass-modal flex max-w-md flex-col items-center rounded-3xl border-2 border-dashed border-accent-500 px-8 py-10 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-accent-600 text-white shadow-lg">
-              <UploadCloud className="h-8 w-8" />
-            </div>
-            <h3 className="mt-4 text-lg font-extrabold text-stone-900 dark:text-zinc-50">
-              Thả ảnh hoặc tài liệu vào đây
-            </h3>
-            <p className="mt-1.5 text-sm text-stone-600 dark:text-zinc-300">
-              Hình ảnh sẽ tự động nén tối ưu (≤ 1600px) và chèn vào trang; tệp
-              .pdf / .docx sẽ lưu vào mục đính kèm.
-            </p>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {dragActive && !isTrashed && (
+          <motion.div
+            variants={BACKDROP_VARIANTS}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            className="glass-backdrop pointer-events-none absolute inset-0 z-40 flex items-center justify-center p-6"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="glass-modal flex max-w-md flex-col items-center rounded-3xl border-2 border-dashed border-accent-500 px-8 py-10 text-center"
+            >
+              <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-accent-600 text-white shadow-lg">
+                <UploadCloud className="h-8 w-8" />
+              </div>
+              <h3 className="mt-4 text-lg font-extrabold text-stone-900 dark:text-zinc-50">
+                Thả ảnh hoặc tài liệu vào đây
+              </h3>
+              <p className="mt-1.5 text-sm text-stone-600 dark:text-zinc-300">
+                Hình ảnh sẽ tự động nén tối ưu (≤ 1600px) và chèn vào trang; tệp
+                .pdf / .docx sẽ lưu vào mục đính kèm.
+              </p>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </main>
   );
 }

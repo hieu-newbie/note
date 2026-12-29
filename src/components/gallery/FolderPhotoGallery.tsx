@@ -1,7 +1,9 @@
+import { motion } from 'framer-motion';
 import { ExternalLink, Images, ZoomIn } from 'lucide-react';
 import { useObjectUrl } from '../../hooks/useObjectUrl';
 import type { LightboxImageItem } from '../../types/notebook';
 import { formatRelativeTime } from '../../utils/formatters';
+import { EASE_SMOOTH, LAYOUT_TRANSITION } from '../../utils/motionPresets';
 
 interface GalleryTileProps {
   item: LightboxImageItem;
@@ -13,7 +15,13 @@ function GalleryTile({ item, onOpenLightbox, onOpenNote }: GalleryTileProps) {
   const { url } = useObjectUrl(item.attachmentId);
 
   return (
-    <article className="t-card group flex flex-col overflow-hidden rounded-2xl border border-stone-200/85 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900">
+    <motion.article
+      layout="position"
+      initial={{ opacity: 0, y: 6, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={LAYOUT_TRANSITION}
+      className="group flex flex-col overflow-hidden rounded-2xl border border-stone-200/85 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900"
+    >
       <button
         type="button"
         onClick={onOpenLightbox}
@@ -58,7 +66,7 @@ function GalleryTile({ item, onOpenLightbox, onOpenNote }: GalleryTileProps) {
           <span className="hidden sm:inline">Ghi chú</span>
         </button>
       </div>
-    </article>
+    </motion.article>
   );
 }
 
@@ -76,7 +84,12 @@ export function FolderPhotoGallery({
   onOpenNote,
 }: FolderPhotoGalleryProps) {
   return (
-    <div className="flex h-full flex-col overflow-y-auto bg-[#f4f1ea] px-4 py-6 dark:bg-[#0d0d11] sm:px-8">
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18, ease: EASE_SMOOTH }}
+      className="flex h-full flex-col overflow-y-auto bg-[#f4f1ea] px-4 py-6 dark:bg-[#0d0d11] sm:px-8"
+    >
       <div className="mx-auto w-full max-w-6xl">
         <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -118,6 +131,6 @@ export function FolderPhotoGallery({
           </div>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }

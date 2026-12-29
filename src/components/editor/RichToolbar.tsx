@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlignCenter,
   AlignLeft,
@@ -30,6 +31,7 @@ import {
   HIGHLIGHT_SWATCHES,
   TEXT_COLOR_SWATCHES,
 } from '../../types/notebook';
+import { EASE_SMOOTH, POPOVER_VARIANTS } from '../../utils/motionPresets';
 
 interface RichToolbarProps {
   editor: Editor | null;
@@ -105,7 +107,7 @@ export function RichToolbar({
       className="sticky top-0 z-20 px-3 pt-2.5 sm:px-5"
     >
       <div className="glass-dock mx-auto max-w-4xl rounded-2xl px-2 py-1.5">
-        {/* Thu gọn khoảng cách trên desktop để Ảnh & Đính kèm luôn nằm gọn trên 1 hàng */}
+        {/* Gom gọn khoảng cách trên desktop để nút Ảnh & Đính kèm luôn nằm gọn hàng 1 */}
         <div className="flex flex-wrap items-center gap-0.5 md:gap-[2px] lg:flex-nowrap">
           {/* Tiêu đề H1 / H2 / H3 */}
           <ToolbarBtn
@@ -188,40 +190,48 @@ export function RichToolbar({
               </div>
             </ToolbarBtn>
 
-            {openMenu === 'color' && (
-              <div className="glass-popover t-popover absolute left-0 top-10 z-30 w-48 rounded-2xl p-2.5">
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
-                  Màu chữ
-                </p>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {TEXT_COLOR_SWATCHES.map((swatch) => (
-                    <button
-                      key={swatch.label}
-                      type="button"
-                      title={swatch.label}
-                      onClick={() => {
-                        if (!swatch.value) {
-                          editor.chain().focus().unsetColor().run();
-                        } else {
-                          editor.chain().focus().setColor(swatch.value).run();
-                        }
-                        setOpenMenu(null);
-                      }}
-                      className="t-press flex h-8 w-full items-center justify-center rounded-xl border border-stone-200 hover:scale-105 dark:border-zinc-700"
-                      style={{
-                        backgroundColor: swatch.value || 'transparent',
-                      }}
-                    >
-                      {!swatch.value && (
-                        <span className="text-[10px] font-bold text-stone-600 dark:text-zinc-300">
-                          A
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <AnimatePresence>
+              {openMenu === 'color' && (
+                <motion.div
+                  variants={POPOVER_VARIANTS}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  className="glass-popover absolute left-0 top-10 z-30 w-48 origin-top-left rounded-2xl p-2.5"
+                >
+                  <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+                    Màu chữ
+                  </p>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {TEXT_COLOR_SWATCHES.map((swatch) => (
+                      <button
+                        key={swatch.label}
+                        type="button"
+                        title={swatch.label}
+                        onClick={() => {
+                          if (!swatch.value) {
+                            editor.chain().focus().unsetColor().run();
+                          } else {
+                            editor.chain().focus().setColor(swatch.value).run();
+                          }
+                          setOpenMenu(null);
+                        }}
+                        className="t-press flex h-8 w-full items-center justify-center rounded-xl border border-stone-200 hover:scale-105 dark:border-zinc-700"
+                        style={{
+                          backgroundColor: swatch.value || 'transparent',
+                        }}
+                      >
+                        {!swatch.value && (
+                          <span className="text-[10px] font-bold text-stone-600 dark:text-zinc-300">
+                            A
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Tô sáng */}
@@ -238,44 +248,52 @@ export function RichToolbar({
               <Highlighter className="h-3.5 w-3.5" />
             </ToolbarBtn>
 
-            {openMenu === 'highlight' && (
-              <div className="glass-popover t-popover absolute left-0 top-10 z-30 w-48 rounded-2xl p-2.5">
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
-                  Màu tô sáng
-                </p>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {HIGHLIGHT_SWATCHES.map((swatch) => (
-                    <button
-                      key={swatch.label}
-                      type="button"
-                      title={swatch.label}
-                      onClick={() => {
-                        if (!swatch.value) {
-                          editor.chain().focus().unsetHighlight().run();
-                        } else {
-                          editor
-                            .chain()
-                            .focus()
-                            .toggleHighlight({ color: swatch.value })
-                            .run();
-                        }
-                        setOpenMenu(null);
-                      }}
-                      className="t-press flex h-8 w-full items-center justify-center rounded-xl border border-stone-200 hover:scale-105 dark:border-zinc-700"
-                      style={{
-                        backgroundColor: swatch.value || 'transparent',
-                      }}
-                    >
-                      {!swatch.value && (
-                        <span className="text-[10px] font-bold text-stone-600 dark:text-zinc-300">
-                          Tắt
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <AnimatePresence>
+              {openMenu === 'highlight' && (
+                <motion.div
+                  variants={POPOVER_VARIANTS}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  className="glass-popover absolute left-0 top-10 z-30 w-48 origin-top-left rounded-2xl p-2.5"
+                >
+                  <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+                    Màu tô sáng
+                  </p>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {HIGHLIGHT_SWATCHES.map((swatch) => (
+                      <button
+                        key={swatch.label}
+                        type="button"
+                        title={swatch.label}
+                        onClick={() => {
+                          if (!swatch.value) {
+                            editor.chain().focus().unsetHighlight().run();
+                          } else {
+                            editor
+                              .chain()
+                              .focus()
+                              .toggleHighlight({ color: swatch.value })
+                              .run();
+                          }
+                          setOpenMenu(null);
+                        }}
+                        className="t-press flex h-8 w-full items-center justify-center rounded-xl border border-stone-200 hover:scale-105 dark:border-zinc-700"
+                        style={{
+                          backgroundColor: swatch.value || 'transparent',
+                        }}
+                      >
+                        {!swatch.value && (
+                          <span className="text-[10px] font-bold text-stone-600 dark:text-zinc-300">
+                            Tắt
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           <span className="mx-0.5 h-4 w-px shrink-0 bg-stone-300/70 dark:bg-zinc-700" />
@@ -365,7 +383,7 @@ export function RichToolbar({
             <Minus className="h-3.5 w-3.5" />
           </ToolbarBtn>
 
-          {/* Nhóm Chèn ảnh & Đính kèm giữ gọn trên cùng 1 hàng ở desktop (kể cả 1280px) */}
+          {/* Nhóm Chèn ảnh & Đính kèm giữ gọn trên cùng 1 hàng ở desktop */}
           <div className="ml-auto flex shrink-0 items-center gap-1 pl-0.5">
             <button
               type="button"
@@ -386,58 +404,70 @@ export function RichToolbar({
               className="t-press flex h-[42px] shrink-0 items-center gap-1 rounded-xl border border-stone-200/90 bg-white/90 px-2.5 text-xs font-bold text-stone-700 hover:border-accent-400 hover:text-accent-700 dark:border-zinc-700 dark:bg-zinc-800/90 dark:text-zinc-200 dark:hover:border-accent-500 md:h-8 md:rounded-lg md:px-2"
             >
               <Paperclip className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden whitespace-nowrap lg:inline">Đính kèm</span>
+              <span className="hidden whitespace-nowrap lg:inline">
+                Đính kèm
+              </span>
             </button>
           </div>
         </div>
 
-        {/* Thanh phụ thao tác Bảng khi con trỏ đang nằm trong bảng */}
-        {isInTable && (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-stone-200/80 pt-2 text-[11px] font-semibold dark:border-zinc-800">
-            <span className="mr-1 inline-flex items-center gap-1 text-stone-500 dark:text-zinc-400">
-              <TableIcon className="h-3.5 w-3.5" />
-              Bảng:
-            </span>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().addRowAfter().run()}
-              className="t-press inline-flex items-center gap-1 rounded-lg bg-stone-200/70 px-2.5 py-1 text-stone-800 hover:bg-stone-300/80 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+        {/* Thanh phụ thao tác Bảng đóng/mở mượt */}
+        <AnimatePresence initial={false}>
+          {isInTable && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.16, ease: EASE_SMOOTH }}
+              className="overflow-hidden"
             >
-              <Rows className="h-3 w-3" />
-              + Hàng
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().deleteRow().run()}
-              className="t-press rounded-lg bg-stone-200/70 px-2.5 py-1 text-stone-800 hover:bg-stone-300/80 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-            >
-              − Xóa hàng
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().addColumnAfter().run()}
-              className="t-press inline-flex items-center gap-1 rounded-lg bg-stone-200/70 px-2.5 py-1 text-stone-800 hover:bg-stone-300/80 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-            >
-              <Columns className="h-3 w-3" />
-              + Cột
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().deleteColumn().run()}
-              className="t-press rounded-lg bg-stone-200/70 px-2.5 py-1 text-stone-800 hover:bg-stone-300/80 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-            >
-              − Xóa cột
-            </button>
-            <button
-              type="button"
-              onClick={() => editor.chain().focus().deleteTable().run()}
-              className="t-press ml-auto inline-flex items-center gap-1 rounded-lg bg-rose-100 px-2.5 py-1 text-rose-700 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-900/60"
-            >
-              <Trash2 className="h-3 w-3" />
-              Xóa bảng
-            </button>
-          </div>
-        )}
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-stone-200/80 pt-2 text-[11px] font-semibold dark:border-zinc-800">
+                <span className="mr-1 inline-flex items-center gap-1 text-stone-500 dark:text-zinc-400">
+                  <TableIcon className="h-3.5 w-3.5" />
+                  Bảng:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().addRowAfter().run()}
+                  className="t-press inline-flex items-center gap-1 rounded-lg bg-stone-200/70 px-2.5 py-1 text-stone-800 hover:bg-stone-300/80 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                >
+                  <Rows className="h-3 w-3" />
+                  + Hàng
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().deleteRow().run()}
+                  className="t-press rounded-lg bg-stone-200/70 px-2.5 py-1 text-stone-800 hover:bg-stone-300/80 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                >
+                  − Xóa hàng
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().addColumnAfter().run()}
+                  className="t-press inline-flex items-center gap-1 rounded-lg bg-stone-200/70 px-2.5 py-1 text-stone-800 hover:bg-stone-300/80 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                >
+                  <Columns className="h-3 w-3" />
+                  + Cột
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().deleteColumn().run()}
+                  className="t-press rounded-lg bg-stone-200/70 px-2.5 py-1 text-stone-800 hover:bg-stone-300/80 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                >
+                  − Xóa cột
+                </button>
+                <button
+                  type="button"
+                  onClick={() => editor.chain().focus().deleteTable().run()}
+                  className="t-press ml-auto inline-flex items-center gap-1 rounded-lg bg-rose-100 px-2.5 py-1 text-rose-700 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:hover:bg-rose-900/60"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Xóa bảng
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

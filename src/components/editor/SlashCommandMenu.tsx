@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   CheckSquare,
   Code2,
@@ -8,6 +9,7 @@ import {
   Quote,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { POPOVER_VARIANTS } from '../../utils/motionPresets';
 
 export interface SlashCommandItem {
   id: string;
@@ -134,74 +136,80 @@ export function SlashCommandMenu({
   onSelect,
   onHoverIndex,
 }: SlashCommandMenuProps) {
-  if (!open) return null;
-
   return (
-    <div
-      role="listbox"
-      aria-label="Lệnh chèn nhanh (/)"
-      style={{
-        top: `${coords.top}px`,
-        left: `${coords.left}px`,
-      }}
-      className="glass-popover t-popover fixed z-50 w-72 overflow-hidden rounded-2xl p-1.5 text-stone-900 dark:text-zinc-100"
-    >
-      <div className="flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
-        <span>Chèn khối nhanh (/)</span>
-        <span>↑↓ Enter</span>
-      </div>
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          role="listbox"
+          aria-label="Lệnh chèn nhanh (/)"
+          variants={POPOVER_VARIANTS}
+          initial="initial"
+          animate="animate"
+          exit="exit"
+          style={{
+            top: `${coords.top}px`,
+            left: `${coords.left}px`,
+          }}
+          className="glass-popover fixed z-50 w-72 origin-top-left overflow-hidden rounded-2xl p-1.5 text-stone-900 dark:text-zinc-100"
+        >
+          <div className="flex items-center justify-between px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
+            <span>Chèn khối nhanh (/)</span>
+            <span>↑↓ Enter</span>
+          </div>
 
-      {items.length === 0 ? (
-        <p className="px-3 py-3 text-center text-xs text-stone-500 dark:text-zinc-400">
-          Không tìm thấy lệnh phù hợp
-        </p>
-      ) : (
-        <div className="mt-0.5 space-y-0.5">
-          {items.map((item, idx) => {
-            const active = idx === selectedIndex;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="option"
-                aria-selected={active}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  onSelect(item);
-                }}
-                onMouseEnter={() => onHoverIndex(idx)}
-                className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
-                  active
-                    ? 'bg-accent-600 text-white shadow-sm'
-                    : 'text-stone-800 hover:bg-stone-100 dark:text-zinc-100 dark:hover:bg-zinc-800'
-                }`}
-              >
-                <span
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                    active
-                      ? 'bg-white/20 text-white'
-                      : 'bg-stone-100 text-accent-600 dark:bg-zinc-800 dark:text-accent-400'
-                  }`}
-                >
-                  {item.icon}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold">{item.label}</p>
-                  <p
-                    className={`truncate text-[11px] ${
+          {items.length === 0 ? (
+            <p className="px-3 py-3 text-center text-xs text-stone-500 dark:text-zinc-400">
+              Không tìm thấy lệnh phù hợp
+            </p>
+          ) : (
+            <div className="mt-0.5 space-y-0.5">
+              {items.map((item, idx) => {
+                const active = idx === selectedIndex;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      onSelect(item);
+                    }}
+                    onMouseEnter={() => onHoverIndex(idx)}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
                       active
-                        ? 'text-white/80'
-                        : 'text-stone-500 dark:text-zinc-400'
+                        ? 'bg-accent-600 text-white shadow-sm'
+                        : 'text-stone-800 hover:bg-stone-100 dark:text-zinc-100 dark:hover:bg-zinc-800'
                     }`}
                   >
-                    {item.description}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                    <span
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                        active
+                          ? 'bg-white/20 text-white'
+                          : 'bg-stone-100 text-accent-600 dark:bg-zinc-800 dark:text-accent-400'
+                      }`}
+                    >
+                      {item.icon}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold">{item.label}</p>
+                      <p
+                        className={`truncate text-[11px] ${
+                          active
+                            ? 'text-white/80'
+                            : 'text-stone-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        {item.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </motion.div>
       )}
-    </div>
+    </AnimatePresence>
   );
 }

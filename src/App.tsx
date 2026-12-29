@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { MotionConfig } from 'framer-motion';
 import { AlertCircle, Loader2, Menu, RefreshCw } from 'lucide-react';
 import { NoteStudioEditor } from './components/editor/NoteStudioEditor';
 import { FolderPhotoGallery } from './components/gallery/FolderPhotoGallery';
@@ -922,8 +923,10 @@ function AtelierNotebookApp() {
 
 export default function App() {
   return (
-    <ToastProvider>
-      <AtelierNotebookApp />
-    </ToastProvider>
+    <MotionConfig reducedMotion="user">
+      <ToastProvider>
+        <AtelierNotebookApp />
+      </ToastProvider>
+    </MotionConfig>
   );
 }

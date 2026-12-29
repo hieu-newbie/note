@@ -75,6 +75,18 @@ export function useThemePreferences() {
   }, [prefs]);
 
   const toggleMode = () => {
+    const root = document.documentElement;
+    const prefersReduced = window.matchMedia?.(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+
+    if (!prefersReduced) {
+      root.classList.add('theme-transitioning');
+      window.setTimeout(() => {
+        root.classList.remove('theme-transitioning');
+      }, 250);
+    }
+
     setPrefs((prev) => ({
       ...prev,
       mode: prev.mode === 'dark' ? 'light' : 'dark',
@@ -82,6 +94,18 @@ export function useThemePreferences() {
   };
 
   const setAccent = (accent: AccentColor) => {
+    const root = document.documentElement;
+    const prefersReduced = window.matchMedia?.(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+
+    if (!prefersReduced) {
+      root.classList.add('theme-transitioning');
+      window.setTimeout(() => {
+        root.classList.remove('theme-transitioning');
+      }, 240);
+    }
+
     setPrefs((prev) => ({ ...prev, accent }));
   };
 
