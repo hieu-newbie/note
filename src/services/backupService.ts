@@ -233,6 +233,13 @@ export async function parseAndValidateBackupFile(
         typeof item.coverImageId === 'string' ? item.coverImageId : null,
       paperStyle: isValidPaperStyle(item.paperStyle) ? item.paperStyle : 'plain',
       isPinned: Boolean(item.isPinned),
+      tags: Array.isArray(item.tags)
+        ? item.tags
+            .filter((x): x is string => typeof x === 'string')
+            .map((t) => t.trim())
+            .filter(Boolean)
+        : [],
+      deletedAt: typeof item.deletedAt === 'number' ? item.deletedAt : null,
       createdAt: typeof item.createdAt === 'number' ? item.createdAt : now,
       updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : now,
     };

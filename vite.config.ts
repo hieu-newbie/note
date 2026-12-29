@@ -96,6 +96,7 @@ export default defineConfig({
           tiptap: [
             '@tiptap/react',
             '@tiptap/starter-kit',
+            '@tiptap/extension-code-block',
             '@tiptap/extension-underline',
             '@tiptap/extension-text-style',
             '@tiptap/extension-color',

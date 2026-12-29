@@ -6,6 +6,7 @@ import {
   AlignRight,
   Bold,
   CheckSquare,
+  Code2,
   Columns,
   Heading1,
   Heading2,
@@ -17,6 +18,7 @@ import {
   ListOrdered,
   Minus,
   Palette,
+  Paperclip,
   Quote,
   Rows,
   Strikethrough,
@@ -32,6 +34,7 @@ import {
 interface RichToolbarProps {
   editor: Editor | null;
   onTriggerImageUpload: () => void;
+  onTriggerFileUpload: () => void;
 }
 
 interface ToolbarBtnProps {
@@ -57,7 +60,7 @@ function ToolbarBtn({
       title={label}
       aria-label={label}
       aria-pressed={active}
-      className={`t-press flex h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-xl px-2 text-xs font-semibold transition md:h-9 md:min-w-[36px] ${
+      className={`t-press flex h-[42px] min-w-[42px] shrink-0 items-center justify-center rounded-xl px-1.5 text-xs font-semibold transition md:h-8 md:min-w-[26px] md:rounded-lg md:px-1 ${
         active
           ? 'bg-accent-600 text-white shadow-sm'
           : 'text-stone-700 hover:bg-stone-200/75 hover:text-stone-950 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:text-white'
@@ -71,6 +74,7 @@ function ToolbarBtn({
 export function RichToolbar({
   editor,
   onTriggerImageUpload,
+  onTriggerFileUpload,
 }: RichToolbarProps) {
   const [openMenu, setOpenMenu] = useState<'color' | 'highlight' | null>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -98,10 +102,11 @@ export function RichToolbar({
   return (
     <div
       ref={menuContainerRef}
-      className="sticky top-0 z-20 px-3 pt-2.5 sm:px-6"
+      className="sticky top-0 z-20 px-3 pt-2.5 sm:px-5"
     >
-      <div className="glass-dock mx-auto max-w-4xl rounded-2xl px-2.5 py-2">
-        <div className="flex flex-wrap items-center gap-1">
+      <div className="glass-dock mx-auto max-w-4xl rounded-2xl px-2 py-1.5">
+        {/* Thu gọn khoảng cách trên desktop để Ảnh & Đính kèm luôn nằm gọn trên 1 hàng */}
+        <div className="flex flex-wrap items-center gap-0.5 md:gap-[2px] lg:flex-nowrap">
           {/* Tiêu đề H1 / H2 / H3 */}
           <ToolbarBtn
             label="Tiêu đề 1 (H1)"
@@ -110,7 +115,7 @@ export function RichToolbar({
               editor.chain().focus().toggleHeading({ level: 1 }).run()
             }
           >
-            <Heading1 className="h-4 w-4" />
+            <Heading1 className="h-3.5 w-3.5" />
           </ToolbarBtn>
           <ToolbarBtn
             label="Tiêu đề 2 (H2)"
@@ -119,7 +124,7 @@ export function RichToolbar({
               editor.chain().focus().toggleHeading({ level: 2 }).run()
             }
           >
-            <Heading2 className="h-4 w-4" />
+            <Heading2 className="h-3.5 w-3.5" />
           </ToolbarBtn>
           <ToolbarBtn
             label="Tiêu đề 3 (H3)"
@@ -128,10 +133,10 @@ export function RichToolbar({
               editor.chain().focus().toggleHeading({ level: 3 }).run()
             }
           >
-            <Heading3 className="h-4 w-4" />
+            <Heading3 className="h-3.5 w-3.5" />
           </ToolbarBtn>
 
-          <span className="mx-1 h-5 w-px bg-stone-300/70 dark:bg-zinc-700" />
+          <span className="mx-0.5 h-4 w-px shrink-0 bg-stone-300/70 dark:bg-zinc-700" />
 
           {/* Định dạng chữ cơ bản */}
           <ToolbarBtn
@@ -139,28 +144,28 @@ export function RichToolbar({
             active={editor.isActive('bold')}
             onClick={() => editor.chain().focus().toggleBold().run()}
           >
-            <Bold className="h-4 w-4" />
+            <Bold className="h-3.5 w-3.5" />
           </ToolbarBtn>
           <ToolbarBtn
             label="Chữ nghiêng (Ctrl+I)"
             active={editor.isActive('italic')}
             onClick={() => editor.chain().focus().toggleItalic().run()}
           >
-            <Italic className="h-4 w-4" />
+            <Italic className="h-3.5 w-3.5" />
           </ToolbarBtn>
           <ToolbarBtn
             label="Gạch chân (Ctrl+U)"
             active={editor.isActive('underline')}
             onClick={() => editor.chain().focus().toggleUnderline().run()}
           >
-            <UnderlineIcon className="h-4 w-4" />
+            <UnderlineIcon className="h-3.5 w-3.5" />
           </ToolbarBtn>
           <ToolbarBtn
             label="Gạch ngang chữ"
             active={editor.isActive('strike')}
             onClick={() => editor.chain().focus().toggleStrike().run()}
           >
-            <Strikethrough className="h-4 w-4" />
+            <Strikethrough className="h-3.5 w-3.5" />
           </ToolbarBtn>
 
           {/* Màu chữ */}
@@ -175,7 +180,7 @@ export function RichToolbar({
               <div className="flex flex-col items-center">
                 <Palette className="h-3.5 w-3.5" />
                 <span
-                  className="mt-0.5 h-1 w-4 rounded-full"
+                  className="mt-0.5 h-0.5 w-3.5 rounded-full"
                   style={{
                     backgroundColor: currentColor || 'currentColor',
                   }}
@@ -184,7 +189,7 @@ export function RichToolbar({
             </ToolbarBtn>
 
             {openMenu === 'color' && (
-              <div className="glass-popover t-popover absolute left-0 top-11 z-30 w-48 rounded-2xl p-2.5">
+              <div className="glass-popover t-popover absolute left-0 top-10 z-30 w-48 rounded-2xl p-2.5">
                 <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                   Màu chữ
                 </p>
@@ -230,11 +235,11 @@ export function RichToolbar({
                 )
               }
             >
-              <Highlighter className="h-4 w-4" />
+              <Highlighter className="h-3.5 w-3.5" />
             </ToolbarBtn>
 
             {openMenu === 'highlight' && (
-              <div className="glass-popover t-popover absolute left-0 top-11 z-30 w-48 rounded-2xl p-2.5">
+              <div className="glass-popover t-popover absolute left-0 top-10 z-30 w-48 rounded-2xl p-2.5">
                 <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400">
                   Màu tô sáng
                 </p>
@@ -273,7 +278,7 @@ export function RichToolbar({
             )}
           </div>
 
-          <span className="mx-1 h-5 w-px bg-stone-300/70 dark:bg-zinc-700" />
+          <span className="mx-0.5 h-4 w-px shrink-0 bg-stone-300/70 dark:bg-zinc-700" />
 
           {/* Căn lề */}
           <ToolbarBtn
@@ -281,24 +286,24 @@ export function RichToolbar({
             active={editor.isActive({ textAlign: 'left' })}
             onClick={() => editor.chain().focus().setTextAlign('left').run()}
           >
-            <AlignLeft className="h-4 w-4" />
+            <AlignLeft className="h-3.5 w-3.5" />
           </ToolbarBtn>
           <ToolbarBtn
             label="Căn giữa"
             active={editor.isActive({ textAlign: 'center' })}
             onClick={() => editor.chain().focus().setTextAlign('center').run()}
           >
-            <AlignCenter className="h-4 w-4" />
+            <AlignCenter className="h-3.5 w-3.5" />
           </ToolbarBtn>
           <ToolbarBtn
             label="Căn phải"
             active={editor.isActive({ textAlign: 'right' })}
             onClick={() => editor.chain().focus().setTextAlign('right').run()}
           >
-            <AlignRight className="h-4 w-4" />
+            <AlignRight className="h-3.5 w-3.5" />
           </ToolbarBtn>
 
-          <span className="mx-1 h-5 w-px bg-stone-300/70 dark:bg-zinc-700" />
+          <span className="mx-0.5 h-4 w-px shrink-0 bg-stone-300/70 dark:bg-zinc-700" />
 
           {/* Danh sách & Checklist */}
           <ToolbarBtn
@@ -306,32 +311,39 @@ export function RichToolbar({
             active={editor.isActive('bulletList')}
             onClick={() => editor.chain().focus().toggleBulletList().run()}
           >
-            <List className="h-4 w-4" />
+            <List className="h-3.5 w-3.5" />
           </ToolbarBtn>
           <ToolbarBtn
             label="Danh sách đánh số"
             active={editor.isActive('orderedList')}
             onClick={() => editor.chain().focus().toggleOrderedList().run()}
           >
-            <ListOrdered className="h-4 w-4" />
+            <ListOrdered className="h-3.5 w-3.5" />
           </ToolbarBtn>
           <ToolbarBtn
             label="Danh sách việc cần làm (Checklist)"
             active={editor.isActive('taskList')}
             onClick={() => editor.chain().focus().toggleTaskList().run()}
           >
-            <CheckSquare className="h-4 w-4" />
+            <CheckSquare className="h-3.5 w-3.5" />
           </ToolbarBtn>
 
-          <span className="mx-1 h-5 w-px bg-stone-300/70 dark:bg-zinc-700" />
+          <span className="mx-0.5 h-4 w-px shrink-0 bg-stone-300/70 dark:bg-zinc-700" />
 
-          {/* Trích dẫn, Bảng 3x3, Đường kẻ ngang, Chèn ảnh */}
+          {/* Trích dẫn, Khối mã, Bảng 3x3, Đường kẻ ngang */}
           <ToolbarBtn
             label="Trích dẫn"
             active={editor.isActive('blockquote')}
             onClick={() => editor.chain().focus().toggleBlockquote().run()}
           >
-            <Quote className="h-4 w-4" />
+            <Quote className="h-3.5 w-3.5" />
+          </ToolbarBtn>
+          <ToolbarBtn
+            label="Khối mã nguồn (Code Block)"
+            active={editor.isActive('codeBlock')}
+            onClick={() => editor.chain().focus().toggleCodeBlock().run()}
+          >
+            <Code2 className="h-3.5 w-3.5" />
           </ToolbarBtn>
           <ToolbarBtn
             label="Chèn bảng 3×3"
@@ -344,24 +356,39 @@ export function RichToolbar({
                 .run()
             }
           >
-            <TableIcon className="h-4 w-4" />
+            <TableIcon className="h-3.5 w-3.5" />
           </ToolbarBtn>
           <ToolbarBtn
             label="Đường kẻ ngang"
             onClick={() => editor.chain().focus().setHorizontalRule().run()}
           >
-            <Minus className="h-4 w-4" />
+            <Minus className="h-3.5 w-3.5" />
           </ToolbarBtn>
 
-          <button
-            type="button"
-            onClick={onTriggerImageUpload}
-            title="Chèn nhiều hình ảnh vào trang"
-            className="t-press ml-auto flex h-9 items-center gap-1.5 rounded-xl bg-accent-600/12 px-3 text-xs font-bold text-accent-700 hover:bg-accent-600/20 dark:bg-accent-500/20 dark:text-accent-300 dark:hover:bg-accent-500/30"
-          >
-            <ImagePlus className="h-4 w-4" />
-            <span className="hidden sm:inline">Chèn ảnh</span>
-          </button>
+          {/* Nhóm Chèn ảnh & Đính kèm giữ gọn trên cùng 1 hàng ở desktop (kể cả 1280px) */}
+          <div className="ml-auto flex shrink-0 items-center gap-1 pl-0.5">
+            <button
+              type="button"
+              onClick={onTriggerImageUpload}
+              title="Chèn nhiều hình ảnh vào trang"
+              aria-label="Chèn ảnh"
+              className="t-press flex h-[42px] shrink-0 items-center gap-1 rounded-xl bg-accent-600/12 px-2.5 text-xs font-bold text-accent-700 hover:bg-accent-600/20 dark:bg-accent-500/20 dark:text-accent-300 dark:hover:bg-accent-500/30 md:h-8 md:rounded-lg md:px-1.5 2xl:px-2"
+            >
+              <ImagePlus className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden whitespace-nowrap 2xl:inline">Ảnh</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onTriggerFileUpload}
+              title="Đính kèm tài liệu PDF / DOCX"
+              aria-label="Đính kèm tệp PDF hoặc DOCX"
+              className="t-press flex h-[42px] shrink-0 items-center gap-1 rounded-xl border border-stone-200/90 bg-white/90 px-2.5 text-xs font-bold text-stone-700 hover:border-accent-400 hover:text-accent-700 dark:border-zinc-700 dark:bg-zinc-800/90 dark:text-zinc-200 dark:hover:border-accent-500 md:h-8 md:rounded-lg md:px-2"
+            >
+              <Paperclip className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden whitespace-nowrap lg:inline">Đính kèm</span>
+            </button>
+          </div>
         </div>
 
         {/* Thanh phụ thao tác Bảng khi con trỏ đang nằm trong bảng */}

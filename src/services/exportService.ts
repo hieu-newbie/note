@@ -184,6 +184,8 @@ export async function exportNoteToPdf(note: Note): Promise<void> {
       .pdf-root ul[data-type="taskList"] { padding-left: 0; list-style: none; }
       .pdf-root ol { padding-left: 22px; margin: 6px 0 10px; list-style: decimal; }
       .pdf-root blockquote { border-left: 4px solid #4f46e5; background: #eef2ff; padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 12px 0; font-style: italic; break-inside: avoid; }
+      .pdf-root pre { background: #18181b; color: #f4f4f5; padding: 12px 14px; border-radius: 10px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; line-height: 1.6; overflow-x: auto; white-space: pre-wrap; margin: 12px 0; break-inside: avoid; }
+      .pdf-root code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
       .pdf-root table { width: 100%; border-collapse: collapse; margin: 14px 0; break-inside: avoid; }
       .pdf-root th, .pdf-root td { border: 1px solid #d6d3d1; padding: 8px 10px; text-align: left; vertical-align: top; }
       .pdf-root th { background: #f5f5f4; font-weight: 600; }
@@ -519,6 +521,37 @@ export async function exportNoteToDocx(note: Note): Promise<void> {
               size: 8,
             },
           },
+        }),
+      ];
+    }
+
+    if (tag === 'pre') {
+      const codeText = (el.textContent ?? '').replace(/\r\n/g, '\n');
+      const lines = codeText.split('\n');
+      return [
+        new Paragraph({
+          spacing: { before: 120, after: 140 },
+          shading: {
+            type: ShadingType.CLEAR,
+            fill: 'F4F4F5',
+          },
+          border: {
+            left: {
+              color: '52525B',
+              space: 8,
+              style: BorderStyle.SINGLE,
+              size: 12,
+            },
+          },
+          children: lines.flatMap((line, idx) => [
+            ...(idx > 0 ? [new TextRun({ break: 1, font: 'Consolas', size: 19 })] : []),
+            new TextRun({
+              text: line,
+              font: 'Consolas',
+              size: 19,
+              color: '18181B',
+            }),
+          ]),
         }),
       ];
     }

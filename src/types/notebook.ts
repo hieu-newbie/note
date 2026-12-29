@@ -10,7 +10,21 @@ export type ImageSize = 'sm' | 'md' | 'full';
 
 export type FolderTab = 'notes' | 'gallery';
 
-export type ActiveFolderFilter = 'all' | 'pinned' | string;
+export const TAG_FILTER_PREFIX = 'tag:';
+
+export type ActiveFolderFilter = 'all' | 'pinned' | 'trash' | string;
+
+export interface NoteTemplate {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  paperStyle: PaperStyle;
+  defaultTitle: string;
+  defaultTags: string[];
+  contentHtml: string;
+  contentText: string;
+}
 
 export interface Folder {
   id: string;
@@ -32,6 +46,10 @@ export interface Note {
   coverImageId: string | null;
   paperStyle: PaperStyle;
   isPinned: boolean;
+  /** Danh sách thẻ (tags) gắn cho ghi chú — mặc định [] */
+  tags?: string[];
+  /** Dấu thời gian xóa mềm (Thùng rác) — null nếu ghi chú đang hoạt động */
+  deletedAt?: number | null;
   createdAt: number;
   updatedAt: number;
 }

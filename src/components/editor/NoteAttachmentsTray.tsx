@@ -17,6 +17,7 @@ import { formatFileSize } from '../../utils/formatters';
 
 interface NoteAttachmentsTrayProps {
   attachments: Attachment[];
+  readOnly?: boolean;
   onUploadFiles: (files: File[]) => Promise<void>;
   onPreviewFile: (attachment: Attachment) => void;
   onRemoveFile: (attachmentId: string) => Promise<void>;
@@ -24,6 +25,7 @@ interface NoteAttachmentsTrayProps {
 
 export function NoteAttachmentsTray({
   attachments,
+  readOnly = false,
   onUploadFiles,
   onPreviewFile,
   onRemoveFile,
@@ -91,14 +93,16 @@ export function NoteAttachmentsTray({
           }}
         />
 
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          className="t-press flex min-h-[42px] items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-bold text-stone-800 shadow-sm hover:border-accent-400 hover:text-accent-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:border-accent-500"
-        >
-          <Upload className="h-3.5 w-3.5" />
-          <span>Đính kèm PDF / DOCX</span>
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            className="t-press flex min-h-[42px] items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-bold text-stone-800 shadow-sm hover:border-accent-400 hover:text-accent-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:border-accent-500"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>Đính kèm PDF / DOCX</span>
+          </button>
+        )}
       </div>
 
       {attachments.length > 0 && (
@@ -157,15 +161,17 @@ export function NoteAttachmentsTray({
                   >
                     <Download className="h-4 w-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onRemoveFile(att.id)}
-                    title="Xóa tệp đính kèm"
-                    aria-label={`Xóa ${att.name}`}
-                    className="t-press flex h-[42px] w-[42px] items-center justify-center rounded-xl border border-stone-200 bg-white text-rose-600 hover:border-rose-300 hover:bg-rose-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-rose-400 dark:hover:bg-rose-950/50"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveFile(att.id)}
+                      title="Xóa tệp đính kèm"
+                      aria-label={`Xóa ${att.name}`}
+                      className="t-press flex h-[42px] w-[42px] items-center justify-center rounded-xl border border-stone-200 bg-white text-rose-600 hover:border-rose-300 hover:bg-rose-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
               </li>
             );

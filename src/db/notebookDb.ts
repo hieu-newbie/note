@@ -19,6 +19,28 @@ class SoTayCaNhanDatabase extends Dexie {
       notes: 'id, folderId, title, isPinned, createdAt, updatedAt',
       attachments: 'id, noteId, type, name, mimeType, size, createdAt',
     });
+
+    // Nâng cấp an toàn lên v2: bổ sung chỉ mục *tags & deletedAt, bảo toàn 100% dữ liệu cũ
+    this.version(2)
+      .stores({
+        folders: 'id, name, icon, color, createdAt, updatedAt',
+        notes:
+          'id, folderId, title, isPinned, deletedAt, *tags, createdAt, updatedAt',
+        attachments: 'id, noteId, type, name, mimeType, size, createdAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('notes')
+          .toCollection()
+          .modify((record: Record<string, unknown>) => {
+            if (!Array.isArray(record.tags)) {
+              record.tags = [];
+            }
+            if (typeof record.deletedAt !== 'number') {
+              record.deletedAt = null;
+            }
+          });
+      });
   }
 }
 
@@ -32,6 +54,39 @@ export async function deleteFolderSafely(folderId: string): Promise<void> {
       .equals(folderId)
       .modify({ folderId: null, updatedAt: Date.now() });
     await db.folders.delete(folderId);
+  });
+}
+
+/** Xóa mềm ghi chú: chuyển vào Thùng rác (gán deletedAt) mà vẫn giữ nguyên ảnh/tệp để có thể khôi phục */
+export async function softDeleteNote(noteId: string): Promise<void> {
+  const now = Date.now();
+  await db.notes.update(noteId, {
+    deletedAt: now,
+    isPinned: false,
+    updatedAt: now,
+  });
+}
+
+/** Khôi phục ghi chú từ Thùng rác về lại danh sách ghi chú hoạt động */
+export async function restoreNoteFromTrash(noteId: string): Promise<void> {
+  await db.notes.update(noteId, {
+    deletedAt: null,
+    updatedAt: Date.now(),
+  });
+}
+
+/** Dọn sạch toàn bộ ghi chú trong Thùng rác cùng ảnh & tệp đính kèm liên quan */
+export async function emptyTrash(): Promise<number> {
+  return db.transaction('rw', db.notes, db.attachments, async () => {
+    const trashedNotes = await db.notes
+      .filter((note) => typeof note.deletedAt === 'number')
+      .toArray();
+    if (trashedNotes.length === 0) return 0;
+
+    const trashedIds = trashedNotes.map((n) => n.id);
+    await db.attachments.where('noteId').anyOf(trashedIds).delete();
+    await db.notes.bulkDelete(trashedIds);
+    return trashedIds.length;
   });
 }
 

@@ -11,7 +11,7 @@ import { ImageLightboxModal } from './components/modals/ImageLightboxModal';
 import { IosInstallModal } from './components/modals/IosInstallModal';
 import { NoteCollectionPane } from './components/notes/NoteCollectionPane';
 import { PwaUpdateToast } from './components/pwa/PwaUpdateToast';
-import { AppSidebar } from './components/shell/AppSidebar';
+import { AppSidebar, type SidebarTagItem } from './components/shell/AppSidebar';
 import { ToastViewport } from './components/ui/ToastViewport';
 import { ToastProvider, useToast } from './context/ToastContext';
 import {
@@ -20,22 +20,27 @@ import {
   db,
   deleteFolderSafely,
   deleteNoteWithAttachments,
+  emptyTrash,
   removeCoverImageFromNote,
   removeFileAttachmentFromNote,
   removeImageFromNote,
+  restoreNoteFromTrash,
+  softDeleteNote,
 } from './db/notebookDb';
 import { ensureSeedData } from './db/seedData';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { useThemePreferences } from './hooks/useThemePreferences';
 import { exportNoteToDocx, exportNoteToPdf } from './services/exportService';
-import type {
-  ActiveFolderFilter,
-  Attachment,
-  Folder,
-  FolderTab,
-  LightboxImageItem,
-  Note,
-  ViewMode,
+import {
+  TAG_FILTER_PREFIX,
+  type ActiveFolderFilter,
+  type Attachment,
+  type Folder,
+  type FolderTab,
+  type LightboxImageItem,
+  type Note,
+  type NoteTemplate,
+  type ViewMode,
 } from './types/notebook';
 
 function AtelierNotebookApp() {
@@ -62,7 +67,9 @@ function AtelierNotebookApp() {
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [editingFolder, setEditingFolder] = useState<Folder | null>(null);
   const [folderToDelete, setFolderToDelete] = useState<Folder | null>(null);
-  const [noteToDelete, setNoteToDelete] = useState<Note | null>(null);
+  const [noteToPermanentDelete, setNoteToPermanentDelete] =
+    useState<Note | null>(null);
+  const [emptyTrashConfirmOpen, setEmptyTrashConfirmOpen] = useState(false);
   const [lightboxItems, setLightboxItems] = useState<LightboxImageItem[]>([]);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(
@@ -131,6 +138,25 @@ function AtelierNotebookApp() {
   const imageMetas = imageMetaRecords ?? [];
   const fileAttachments = selectedNoteFiles ?? [];
 
+  const isTrashView = activeFilter === 'trash';
+  const activeTagFilter = activeFilter.startsWith(TAG_FILTER_PREFIX)
+    ? activeFilter.slice(TAG_FILTER_PREFIX.length)
+    : null;
+
+  // Tách ghi chú đang hoạt động & ghi chú nằm trong Thùng rác
+  const { activeNotes, trashedNotes } = useMemo(() => {
+    const activeArr: Note[] = [];
+    const trashedArr: Note[] = [];
+    for (const note of notesList) {
+      if (typeof note.deletedAt === 'number') {
+        trashedArr.push(note);
+      } else {
+        activeArr.push(note);
+      }
+    }
+    return { activeNotes: activeArr, trashedNotes: trashedArr };
+  }, [notesList]);
+
   const foldersMap = useMemo(() => {
     const map: Record<string, Folder> = {};
     for (const f of foldersList) map[f.id] = f;
@@ -143,30 +169,63 @@ function AtelierNotebookApp() {
     return map;
   }, [notesList]);
 
-  // Đếm ghi chú ghim và ghi chú theo từng thư mục
-  const { pinnedCount, folderNoteCounts } = useMemo(() => {
-    let pinned = 0;
-    const counts: Record<string, number> = {};
-    for (const note of notesList) {
-      if (note.isPinned) pinned += 1;
-      if (note.folderId) {
-        counts[note.folderId] = (counts[note.folderId] ?? 0) + 1;
-      }
-    }
-    return { pinnedCount: pinned, folderNoteCounts: counts };
-  }, [notesList]);
+  // Đếm ghi chú ghim, ghi chú theo thư mục & tổng hợp danh sách Thẻ (Tags)
+  const { pinnedCount, folderNoteCounts, tagItems, allExistingTags } =
+    useMemo(() => {
+      let pinned = 0;
+      const counts: Record<string, number> = {};
+      const tagMap = new Map<string, number>();
 
-  // Ghi chú trong phạm vi thư mục / bộ lọc đang chọn
+      for (const note of activeNotes) {
+        if (note.isPinned) pinned += 1;
+        if (note.folderId) {
+          counts[note.folderId] = (counts[note.folderId] ?? 0) + 1;
+        }
+        const tags = Array.isArray(note.tags) ? note.tags : [];
+        for (const rawTag of tags) {
+          const clean = rawTag.trim();
+          if (!clean) continue;
+          tagMap.set(clean, (tagMap.get(clean) ?? 0) + 1);
+        }
+      }
+
+      const sortedTags: SidebarTagItem[] = Array.from(tagMap.entries())
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => {
+          if (b.count !== a.count) return b.count - a.count;
+          return a.name.localeCompare(b.name, 'vi');
+        });
+
+      return {
+        pinnedCount: pinned,
+        folderNoteCounts: counts,
+        tagItems: sortedTags,
+        allExistingTags: sortedTags.map((t) => t.name),
+      };
+    }, [activeNotes]);
+
+  // Ghi chú trong phạm vi bộ lọc đang chọn
   const scopedNotes = useMemo(() => {
-    return notesList.filter((note) => {
+    if (isTrashView) {
+      return trashedNotes;
+    }
+    if (activeTagFilter) {
+      return activeNotes.filter((note) =>
+        (note.tags ?? []).some(
+          (t) => t.toLowerCase() === activeTagFilter.toLowerCase()
+        )
+      );
+    }
+    return activeNotes.filter((note) => {
       if (activeFilter === 'pinned') return note.isPinned;
       if (activeFilter !== 'all') return note.folderId === activeFilter;
       return true;
     });
-  }, [notesList, activeFilter]);
+  }, [activeNotes, trashedNotes, activeFilter, isTrashView, activeTagFilter]);
 
-  // Ảnh tổng hợp của toàn bộ thư mục đang xem
+  // Ảnh tổng hợp của toàn bộ thư mục/thẻ đang xem (không tính ảnh của ghi chú đã xóa vào Thùng rác)
   const folderGalleryItems = useMemo<LightboxImageItem[]>(() => {
+    if (isTrashView) return [];
     const allowedNoteIds = new Set(scopedNotes.map((n) => n.id));
     return imageMetas
       .filter((meta) => allowedNoteIds.has(meta.noteId))
@@ -177,33 +236,40 @@ function AtelierNotebookApp() {
         noteTitle: notesMap[meta.noteId]?.title || 'Ghi chú chưa có tiêu đề',
         createdAt: meta.createdAt,
       }));
-  }, [scopedNotes, imageMetas, notesMap]);
+  }, [isTrashView, scopedNotes, imageMetas, notesMap]);
 
-  // Tìm kiếm nhanh theo tiêu đề hoặc nội dung, ghim nổi lên đầu
+  // Tìm kiếm nhanh theo tiêu đề, nội dung hoặc thẻ (#tag)
   const visibleNotes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim().toLowerCase().replace(/^#/, '');
     return scopedNotes
       .filter((note) => {
         if (!q) return true;
+        const tagMatch = (note.tags ?? []).some((t) =>
+          t.toLowerCase().includes(q)
+        );
         return (
           note.title.toLowerCase().includes(q) ||
-          note.contentText.toLowerCase().includes(q)
+          note.contentText.toLowerCase().includes(q) ||
+          tagMatch
         );
       })
       .sort((a, b) => {
+        if (isTrashView) {
+          return (b.deletedAt ?? 0) - (a.deletedAt ?? 0);
+        }
         if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
         return b.updatedAt - a.updatedAt;
       });
-  }, [scopedNotes, searchQuery]);
+  }, [scopedNotes, searchQuery, isTrashView]);
 
-  // Tự động chọn ghi chú đầu tiên khi mở app hoặc khi ghi chú cũ bị xóa
+  // Tự động đồng bộ ghi chú đang chọn theo danh sách hiện tại
   useEffect(() => {
     if (initializing) return;
-    if (selectedNoteId && notesList.some((n) => n.id === selectedNoteId)) {
+    if (selectedNoteId && visibleNotes.some((n) => n.id === selectedNoteId)) {
       return;
     }
     setSelectedNoteId(visibleNotes[0]?.id ?? null);
-  }, [initializing, notesList, visibleNotes, selectedNoteId]);
+  }, [initializing, visibleNotes, selectedNoteId]);
 
   const selectedNote = useMemo(
     () => notesList.find((n) => n.id === selectedNoteId) ?? null,
@@ -217,12 +283,18 @@ function AtelierNotebookApp() {
     if (activeFilter === 'pinned') {
       return { title: 'Yêu thích (Ghim)', icon: '📌' };
     }
+    if (activeFilter === 'trash') {
+      return { title: 'Thùng rác', icon: '🗑️' };
+    }
+    if (activeTagFilter) {
+      return { title: `#${activeTagFilter}`, icon: '🏷️' };
+    }
     const folder = foldersMap[activeFilter];
     return {
       title: folder?.name ?? 'Thư mục',
       icon: folder?.icon ?? '📁',
     };
-  }, [activeFilter, foldersMap]);
+  }, [activeFilter, activeTagFilter, foldersMap]);
 
   // --- Hành động Thư mục ---
   const handleSaveFolder = async (data: {
@@ -279,33 +351,54 @@ function AtelierNotebookApp() {
     }
   };
 
-  // --- Hành động Ghi chú ---
-  const handleCreateNote = async () => {
+  // --- Hành động Ghi chú & Mẫu ghi chú ---
+  const createNoteRecord = async (template?: NoteTemplate) => {
     const now = Date.now();
-    const folderId =
-      activeFilter !== 'all' && activeFilter !== 'pinned' ? activeFilter : null;
+    const isCustomFolder =
+      activeFilter !== 'all' &&
+      activeFilter !== 'pinned' &&
+      activeFilter !== 'trash' &&
+      !activeFilter.startsWith(TAG_FILTER_PREFIX);
+
+    const folderId = isCustomFolder ? activeFilter : null;
+    const initialTags = Array.from(
+      new Set([
+        ...(template?.defaultTags ?? []),
+        ...(activeTagFilter ? [activeTagFilter] : []),
+      ])
+    );
 
     const note: Note = {
       id: crypto.randomUUID(),
       folderId,
-      title: '',
-      contentHtml: '',
-      contentText: '',
+      title: template?.defaultTitle ?? '',
+      contentHtml: template?.contentHtml ?? '',
+      contentText: template?.contentText ?? '',
       imageIds: [],
       attachmentIds: [],
       coverImageId: null,
-      paperStyle: 'plain',
+      paperStyle: template?.paperStyle ?? 'plain',
       isPinned: activeFilter === 'pinned',
+      tags: initialTags,
+      deletedAt: null,
       createdAt: now,
       updatedAt: now,
     };
 
     try {
       await db.notes.add(note);
+      if (isTrashView) {
+        setActiveFilter('all');
+      }
       setActiveTab('notes');
       setSelectedNoteId(note.id);
       setMobileShowEditor(true);
-      showToast('Đã tạo trang ghi chú mới', 'success');
+      showToast(
+        template
+          ? `Đã tạo ghi chú từ mẫu "${template.name}"`
+          : 'Đã tạo trang ghi chú mới',
+        'success'
+      );
     } catch (err) {
       console.error(err);
       showToast('Không thể tạo ghi chú mới.', 'error');
@@ -323,6 +416,7 @@ function AtelierNotebookApp() {
         | 'folderId'
         | 'isPinned'
         | 'paperStyle'
+        | 'tags'
       >
     >
   ) => {
@@ -345,20 +439,66 @@ function AtelierNotebookApp() {
     }
   };
 
-  const handleConfirmDeleteNote = async () => {
-    if (!noteToDelete) return;
-    const target = noteToDelete;
-    setNoteToDelete(null);
+  // --- Thùng rác: Xóa mềm / Khôi phục / Xóa vĩnh viễn / Dọn sạch ---
+  const handleMoveToTrash = async (note: Note) => {
+    try {
+      await softDeleteNote(note.id);
+      if (selectedNoteId === note.id) {
+        setSelectedNoteId(null);
+        setMobileShowEditor(false);
+      }
+      showToast('Đã chuyển ghi chú vào Thùng rác', 'info');
+    } catch (err) {
+      console.error(err);
+      showToast('Không thể chuyển ghi chú vào Thùng rác.', 'error');
+    }
+  };
+
+  const handleRestoreNote = async (note: Note) => {
+    try {
+      await restoreNoteFromTrash(note.id);
+      showToast(
+        `Đã khôi phục "${note.title.trim() || 'Ghi chú chưa có tiêu đề'}"`,
+        'success'
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('Không thể khôi phục ghi chú.', 'error');
+    }
+  };
+
+  const handleConfirmPermanentDeleteNote = async () => {
+    if (!noteToPermanentDelete) return;
+    const target = noteToPermanentDelete;
+    setNoteToPermanentDelete(null);
     try {
       await deleteNoteWithAttachments(target.id);
       if (selectedNoteId === target.id) {
         setSelectedNoteId(null);
         setMobileShowEditor(false);
       }
-      showToast('Đã xóa ghi chú vĩnh viễn', 'info');
+      showToast('Đã xóa vĩnh viễn ghi chú khỏi thiết bị', 'info');
     } catch (err) {
       console.error(err);
-      showToast('Không thể xóa ghi chú.', 'error');
+      showToast('Không thể xóa vĩnh viễn ghi chú.', 'error');
+    }
+  };
+
+  const handleConfirmEmptyTrash = async () => {
+    setEmptyTrashConfirmOpen(false);
+    try {
+      const removedCount = await emptyTrash();
+      setSelectedNoteId(null);
+      setMobileShowEditor(false);
+      showToast(
+        removedCount > 0
+          ? `Đã dọn sạch ${removedCount} ghi chú trong Thùng rác`
+          : 'Thùng rác hiện đã trống',
+        'info'
+      );
+    } catch (err) {
+      console.error(err);
+      showToast('Không thể dọn sạch Thùng rác.', 'error');
     }
   };
 
@@ -535,12 +675,14 @@ function AtelierNotebookApp() {
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-[#f4f1ea] text-stone-900 dark:bg-[#0d0d11] dark:text-zinc-100">
-      {/* Cột 1: Thanh thư mục (Desktop thu gọn được / Mobile Drawer trượt) */}
+      {/* Cột 1: Thanh thư mục, Thùng rác & Danh sách Thẻ (Tags) */}
       <AppSidebar
         folders={foldersList}
+        tags={tagItems}
         activeFilter={activeFilter}
-        totalNotesCount={notesList.length}
+        totalNotesCount={activeNotes.length}
         pinnedNotesCount={pinnedCount}
+        trashedNotesCount={trashedNotes.length}
         folderNoteCounts={folderNoteCounts}
         collapsed={sidebarCollapsed}
         mobileOpen={mobileDrawerOpen}
@@ -549,6 +691,9 @@ function AtelierNotebookApp() {
         canInstallApp={canInstallNative || showIosGuide}
         onSelectFilter={(filter) => {
           setActiveFilter(filter);
+          if (filter === 'trash') {
+            setActiveTab('notes');
+          }
           setMobileShowEditor(false);
         }}
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
@@ -588,10 +733,12 @@ function AtelierNotebookApp() {
         }}
       />
 
-      {/* Cột 2: Danh sách ghi chú (List / Card Grid) & chuyển Tab Ghi chú / Thư viện ảnh */}
+      {/* Cột 2: Danh sách ghi chú, Mẫu ghi chú & Thùng rác */}
       <div
-        className={`h-full w-full shrink-0 md:block md:w-[320px] xl:w-[368px] ${
-          mobileShowEditor || activeTab === 'gallery' ? 'hidden' : 'block'
+        className={`h-full w-full shrink-0 md:block md:w-[300px] lg:w-[310px] 2xl:w-[356px] ${
+          mobileShowEditor || (!isTrashView && activeTab === 'gallery')
+            ? 'hidden'
+            : 'block'
         }`}
       >
         <NoteCollectionPane
@@ -604,6 +751,7 @@ function AtelierNotebookApp() {
           viewMode={viewMode}
           activeTab={activeTab}
           galleryCount={folderGalleryItems.length}
+          isTrashView={isTrashView}
           onTabChange={(tab) => {
             setActiveTab(tab);
             if (tab === 'gallery') setMobileShowEditor(false);
@@ -614,13 +762,17 @@ function AtelierNotebookApp() {
             setSelectedNoteId(id);
             setMobileShowEditor(true);
           }}
-          onCreateNote={() => void handleCreateNote()}
+          onCreateNote={() => void createNoteRecord()}
+          onCreateNoteFromTemplate={(tpl) => void createNoteRecord(tpl)}
+          onRestoreNote={(n) => void handleRestoreNote(n)}
+          onPermanentDeleteNote={(n) => setNoteToPermanentDelete(n)}
+          onEmptyTrash={() => setEmptyTrashConfirmOpen(true)}
           onOpenMobileMenu={() => setMobileDrawerOpen(true)}
         />
       </div>
 
       {/* Cột 3: Thư viện ảnh thư mục HOẶC Trình soạn thảo Rich-Text */}
-      {activeTab === 'gallery' ? (
+      {!isTrashView && activeTab === 'gallery' ? (
         <div className="flex h-full min-w-0 flex-1 flex-col">
           <div className="flex items-center justify-between border-b border-stone-200/80 bg-[#f9f7f2] px-4 py-3 dark:border-zinc-800 dark:bg-[#131319] md:hidden">
             <div className="flex items-center gap-2.5">
@@ -668,9 +820,12 @@ function AtelierNotebookApp() {
           <NoteStudioEditor
             note={selectedNote}
             folders={foldersList}
+            allExistingTags={allExistingTags}
             fileAttachments={fileAttachments}
             onUpdateNote={handleUpdateNote}
-            onDeleteNote={(n) => setNoteToDelete(n)}
+            onMoveToTrash={handleMoveToTrash}
+            onRestoreNote={handleRestoreNote}
+            onPermanentDeleteNote={(n) => setNoteToPermanentDelete(n)}
             onUploadImages={handleUploadImages}
             onRemoveImage={handleRemoveImage}
             onRemoveCoverImage={handleRemoveCoverImage}
@@ -680,7 +835,7 @@ function AtelierNotebookApp() {
             onExportPdf={handleExportPdf}
             onExportDocx={handleExportDocx}
             onOpenLightbox={handleOpenNoteLightbox}
-            onCreateNote={() => void handleCreateNote()}
+            onCreateNote={() => void createNoteRecord()}
             onBackMobile={() => setMobileShowEditor(false)}
           />
         </div>
@@ -730,14 +885,24 @@ function AtelierNotebookApp() {
         onCancel={() => setFolderToDelete(null)}
       />
 
-      {/* Xác nhận xóa ghi chú */}
+      {/* Xác nhận xóa vĩnh viễn 1 ghi chú trong Thùng rác */}
       <ConfirmActionModal
-        open={Boolean(noteToDelete)}
+        open={Boolean(noteToPermanentDelete)}
         title="Xóa vĩnh viễn ghi chú này?"
-        description={`Ghi chú "${noteToDelete?.title.trim() || 'Chưa có tiêu đề'}" cùng toàn bộ hình ảnh và tệp đính kèm bên trong sẽ bị xóa khỏi thiết bị.`}
-        confirmLabel="Xóa ghi chú"
-        onConfirm={() => void handleConfirmDeleteNote()}
-        onCancel={() => setNoteToDelete(null)}
+        description={`Ghi chú "${noteToPermanentDelete?.title.trim() || 'Chưa có tiêu đề'}" cùng toàn bộ hình ảnh và tệp đính kèm bên trong sẽ bị xóa vĩnh viễn và không thể khôi phục.`}
+        confirmLabel="Xóa vĩnh viễn"
+        onConfirm={() => void handleConfirmPermanentDeleteNote()}
+        onCancel={() => setNoteToPermanentDelete(null)}
+      />
+
+      {/* Xác nhận Dọn sạch thùng rác */}
+      <ConfirmActionModal
+        open={emptyTrashConfirmOpen}
+        title="Dọn sạch toàn bộ Thùng rác?"
+        description={`Tất cả ${trashedNotes.length} ghi chú đang nằm trong Thùng rác cùng toàn bộ ảnh và tệp đính kèm của chúng sẽ bị xóa vĩnh viễn.`}
+        confirmLabel="Dọn sạch thùng rác"
+        onConfirm={() => void handleConfirmEmptyTrash()}
+        onCancel={() => setEmptyTrashConfirmOpen(false)}
       />
 
       {/* Hướng dẫn 2 bước cài đặt PWA trên iOS Safari */}
