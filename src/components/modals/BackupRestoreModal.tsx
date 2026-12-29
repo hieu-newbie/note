@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Database,
   Download,
   Eye,
@@ -13,6 +14,7 @@ import {
   Loader2,
   Lock,
   PlugZap,
+  RefreshCw,
   Save,
   Settings,
   ShieldAlert,
@@ -36,8 +38,10 @@ import { changeLockPasswordForAllNotes } from '../../services/noteCryptoService'
 import type { ToastType } from '../../types/notebook';
 import {
   DEFAULT_GEMINI_MODEL,
-  RECOMMENDED_GEMINI_MODELS,
+  PRESET_GEMINI_MODELS,
+  listAvailableGeminiModels,
   testGeminiConnection,
+  type GeminiModelOption,
 } from '../../utils/ai';
 import { formatFileSize, formatFullDateTime } from '../../utils/formatters';
 import {
@@ -110,12 +114,15 @@ export function BackupRestoreModal({
   const [draftModel, setDraftModel] = useState(aiModel);
   const [showApiKey, setShowApiKey] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [fetchedModels, setFetchedModels] = useState<GeminiModelOption[]>([]);
   const [aiTestResult, setAiTestResult] = useState<{
     ok: boolean;
     message: string;
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const customModelInputRef = useRef<HTMLInputElement>(null);
 
   const refreshSummary = async () => {
     setLoadingSummary(true);
@@ -156,11 +163,12 @@ export function BackupRestoreModal({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy && !changingPass && !testingAi) onClose();
+      if (e.key === 'Escape' && !busy && !changingPass && !testingAi && !loadingModels)
+        onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, busy, changingPass, testingAi, onClose]);
+  }, [open, busy, changingPass, testingAi, loadingModels, onClose]);
 
   const handleExport = async () => {
     if (busy) return;
@@ -335,8 +343,57 @@ export function BackupRestoreModal({
     }
   };
 
+  const handleFetchModelsFromKey = async () => {
+    if (loadingModels) return;
+    const keyToUse = draftApiKey.trim();
+
+    if (!isOnline) {
+      setAiTestResult({
+        ok: false,
+        message: 'Cần kết nối mạng để tải danh sách model từ Google Gemini.',
+      });
+      return;
+    }
+    if (!keyToUse) {
+      setAiTestResult({
+        ok: false,
+        message: 'Vui lòng nhập Gemini API Key trước khi tải danh sách model.',
+      });
+      return;
+    }
+
+    setLoadingModels(true);
+    setAiTestResult(null);
+    try {
+      const models = await listAvailableGeminiModels(keyToUse);
+      setFetchedModels(models);
+
+      // Nếu model đang chọn không nằm trong danh sách vừa tải, gợi ý tự chuyển sang model đầu tiên hợp lệ nếu đang trống
+      if (!draftModel.trim() && models[0]) {
+        setDraftModel(models[0].id);
+      }
+
+      setAiTestResult({
+        ok: true,
+        message: `Đã tải ${models.length} model hỗ trợ generateContent từ API Key. Bạn có thể chọn trực tiếp trong danh sách bên trên.`,
+      });
+      onNotify(`Đã tải ${models.length} model Gemini khả dụng`, 'success');
+    } catch (err) {
+      setAiTestResult({
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Không thể tải danh sách model từ API Key.',
+      });
+    } finally {
+      setLoadingModels(false);
+    }
+  };
+
   const handleClearKey = () => {
     setDraftApiKey('');
+    setFetchedModels([]);
     setAiTestResult(null);
     onClearAiApiKey();
     onNotify('Đã xóa Gemini API Key khỏi trình duyệt', 'info');
@@ -1006,48 +1063,119 @@ export function BackupRestoreModal({
                     </div>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="gemini-model-input"
-                      className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400"
-                    >
-                      Tên Model Gemini (có thể tự nhập)
-                    </label>
-                    <input
-                      id="gemini-model-input"
-                      type="text"
-                      spellCheck={false}
-                      value={draftModel}
-                      onChange={(e) => {
-                        setDraftModel(e.target.value);
-                        setAiTestResult(null);
-                      }}
-                      placeholder={DEFAULT_GEMINI_MODEL}
-                      className="min-h-[42px] w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2 font-mono text-xs text-stone-900 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-                    />
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="gemini-model-select"
+                        className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400"
+                      >
+                        Chọn Model Gemini
+                      </label>
 
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {RECOMMENDED_GEMINI_MODELS.map((item) => {
-                        const selected = draftModel.trim() === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => {
-                              setDraftModel(item.id);
+                      <button
+                        type="button"
+                        disabled={loadingModels || !isOnline}
+                        onClick={() => void handleFetchModelsFromKey()}
+                        className="t-press inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-accent-200/90 bg-accent-50/80 px-2.5 py-1 text-[11px] font-bold text-accent-700 hover:bg-accent-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-accent-500/30 dark:bg-accent-500/15 dark:text-accent-300 dark:hover:bg-accent-500/25"
+                      >
+                        {loadingModels ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        )}
+                        <span>Tải danh sách model từ Key</span>
+                      </button>
+                    </div>
+
+                    {/* Dropdown chọn nhanh Preset Models + Model khả dụng từ API Key + Tùy chỉnh */}
+                    {(() => {
+                      const fetchedIds = new Set(
+                        fetchedModels.map((m) => m.id)
+                      );
+                      const remainingPresets = PRESET_GEMINI_MODELS.filter(
+                        (m) => !fetchedIds.has(m.id)
+                      );
+                      const knownIds = new Set([
+                        ...PRESET_GEMINI_MODELS.map((m) => m.id),
+                        ...fetchedModels.map((m) => m.id),
+                      ]);
+                      const trimmedModel = draftModel.trim();
+                      const dropdownValue = knownIds.has(trimmedModel)
+                        ? trimmedModel
+                        : '__custom__';
+
+                      return (
+                        <div className="relative">
+                          <select
+                            id="gemini-model-select"
+                            value={dropdownValue}
+                            onChange={(e) => {
+                              const val = e.target.value;
                               setAiTestResult(null);
+                              if (val === '__custom__') {
+                                window.setTimeout(() => {
+                                  customModelInputRef.current?.focus();
+                                  customModelInputRef.current?.select();
+                                }, 10);
+                              } else {
+                                setDraftModel(val);
+                              }
                             }}
-                            title={item.hint}
-                            className={`t-press rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold transition ${
-                              selected
-                                ? 'bg-accent-600 text-white shadow-sm'
-                                : 'bg-stone-100 text-stone-700 hover:bg-stone-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'
-                            }`}
+                            className="min-h-[42px] w-full cursor-pointer appearance-none rounded-xl border border-stone-200 bg-white py-2 pl-3.5 pr-9 text-xs font-semibold text-stone-900 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                           >
-                            {item.label}
-                          </button>
-                        );
-                      })}
+                            {fetchedModels.length > 0 && (
+                              <optgroup
+                                label={`Model khả dụng từ API Key (${fetchedModels.length})`}
+                              >
+                                {fetchedModels.map((item) => (
+                                  <option key={`fetched-${item.id}`} value={item.id}>
+                                    {item.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+
+                            {remainingPresets.length > 0 && (
+                              <optgroup label="Model gợi ý (Preset)">
+                                {remainingPresets.map((item) => (
+                                  <option key={item.id} value={item.id}>
+                                    {item.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+
+                            <option value="__custom__">
+                              Tùy chỉnh (Custom Model ID)
+                            </option>
+                          </select>
+                          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                        </div>
+                      );
+                    })()}
+
+                    {/* Ô nhập tay Model ID trực tiếp (hỗ trợ hậu tố -preview hoặc tên mã khác) */}
+                    <div>
+                      <label
+                        htmlFor="gemini-model-input"
+                        className="mb-1 block text-[11px] font-semibold text-stone-500 dark:text-zinc-400"
+                      >
+                        Mã Model ID (có thể chỉnh sửa trực tiếp, VD thêm hậu tố{' '}
+                        <code className="font-mono">-preview</code>)
+                      </label>
+                      <input
+                        ref={customModelInputRef}
+                        id="gemini-model-input"
+                        type="text"
+                        spellCheck={false}
+                        value={draftModel}
+                        onChange={(e) => {
+                          setDraftModel(e.target.value);
+                          setAiTestResult(null);
+                        }}
+                        placeholder={DEFAULT_GEMINI_MODEL}
+                        className="min-h-[42px] w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2 font-mono text-xs text-stone-900 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                      />
                     </div>
                   </div>
 

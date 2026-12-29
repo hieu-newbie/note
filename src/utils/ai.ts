@@ -2,27 +2,48 @@ import DOMPurify from 'dompurify';
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 
-export const RECOMMENDED_GEMINI_MODELS: {
+export interface GeminiModelOption {
   id: string;
   label: string;
-  hint: string;
-}[] = [
+  hint?: string;
+}
+
+export const PRESET_GEMINI_MODELS: GeminiModelOption[] = [
   {
     id: 'gemini-2.5-flash',
-    label: 'gemini-2.5-flash',
-    hint: 'Cân bằng tốt, nhanh (mặc định)',
+    label: 'Gemini 2.5 Flash (gemini-2.5-flash)',
+    hint: 'Ổn định, nhanh (mặc định)',
   },
   {
-    id: 'gemini-2.5-flash-lite',
-    label: 'gemini-2.5-flash-lite',
-    hint: 'Siêu nhẹ, tiết kiệm hạn mức',
+    id: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash-Lite (gemini-3.5-flash-lite)',
+    hint: 'Siêu nhẹ, tốc độ cao',
   },
   {
-    id: 'gemini-2.5-pro',
-    label: 'gemini-2.5-pro',
-    hint: 'Suy luận sâu, viết dài',
+    id: 'gemini-3.8-flash',
+    label: 'Gemini 3.8 Flash (gemini-3.8-flash)',
+    hint: 'Cân bằng tốc độ và chất lượng',
+  },
+  {
+    id: 'gemini-4-hydrogen',
+    label: 'Gemini 4 Hydrogen (gemini-4-hydrogen)',
+    hint: 'Thế hệ mới, suy luận mạnh',
   },
 ];
+
+interface GeminiListModelsResponse {
+  models?: Array<{
+    name?: string;
+    displayName?: string;
+    description?: string;
+    supportedGenerationMethods?: string[];
+  }>;
+  error?: {
+    code?: number;
+    message?: string;
+    status?: string;
+  };
+}
 
 export type AiTaskType =
   | 'summarize'
@@ -112,9 +133,13 @@ function mapGeminiError(
     );
   }
 
-  if (status === 404 || lowerMsg.includes('not found')) {
+  if (
+    status === 404 ||
+    lowerMsg.includes('not found') ||
+    lowerMsg.includes('not supported for generatecontent')
+  ) {
     return new Error(
-      `Không tìm thấy model "${model}" (404). Hãy thử chuyển về model mặc định ${DEFAULT_GEMINI_MODEL}.`
+      `Model "${model}" không tồn tại hoặc chưa hỗ trợ trên API Key này (404). Hãy vào Cài đặt → Trợ lý AI và bấm "Tải danh sách model từ Key" để chọn đúng mã model khả dụng.`
     );
   }
 
@@ -232,6 +257,94 @@ async function callGeminiGenerateContent(options: {
   }
 
   return text;
+}
+
+/**
+ * Gọi REST API liệt kê danh sách model khả dụng từ API Key của người dùng,
+ * lọc riêng các model hỗ trợ `generateContent`.
+ */
+export async function listAvailableGeminiModels(
+  apiKey: string,
+  signal?: AbortSignal
+): Promise<GeminiModelOption[]> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error('Cần kết nối mạng để tải danh sách model từ Google Gemini.');
+  }
+
+  const trimmedKey = apiKey.trim();
+  if (!trimmedKey) {
+    throw new Error('Vui lòng nhập Gemini API Key trước khi tải danh sách model.');
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(
+    trimmedKey
+  )}`;
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'GET',
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new Error(
+      'Không thể kết nối đến Google Gemini để tải danh sách model. Vui lòng kiểm tra kết nối mạng.'
+    );
+  }
+
+  let data: GeminiListModelsResponse | null = null;
+  try {
+    data = (await response.json()) as GeminiListModelsResponse;
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    throw mapGeminiError(response.status, data?.error?.message, 'models');
+  }
+
+  const rawModels = Array.isArray(data?.models) ? data.models : [];
+  const filtered: GeminiModelOption[] = [];
+  const seen = new Set<string>();
+
+  for (const item of rawModels) {
+    const methods = Array.isArray(item.supportedGenerationMethods)
+      ? item.supportedGenerationMethods
+      : [];
+    if (!methods.includes('generateContent')) continue;
+
+    const rawName = (item.name || '').trim();
+    if (!rawName) continue;
+    const id = rawName.replace(/^models\//, '');
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+
+    const displayName = item.displayName?.trim();
+    filtered.push({
+      id,
+      label: displayName && displayName !== id ? `${displayName} (${id})` : id,
+      hint: item.description?.trim(),
+    });
+  }
+
+  // Ưu tiên nhóm model Gemini lên đầu theo tên mới nhất
+  filtered.sort((a, b) => {
+    const aIsGemini = a.id.startsWith('gemini-') ? 0 : 1;
+    const bIsGemini = b.id.startsWith('gemini-') ? 0 : 1;
+    if (aIsGemini !== bIsGemini) return aIsGemini - bIsGemini;
+    return b.id.localeCompare(a.id, 'en');
+  });
+
+  if (filtered.length === 0) {
+    throw new Error(
+      'Không tìm thấy model nào hỗ trợ generateContent trên API Key này.'
+    );
+  }
+
+  return filtered;
 }
 
 /** Kiểm tra kết nối nhanh API Key + tên Model trong màn hình Cài đặt */
