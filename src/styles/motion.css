@@ -43,3 +43,396 @@ html.theme-transitioning *::after {
     scroll-behavior: auto !important;
   }
 }
+
+/* ==========================================================================
+   AI Chat Micro-interactions (3 Pha: Đang chờ -> Đang viết -> Hoàn tất)
+   Tối ưu GPU (transform, opacity), hài hòa cả Chế độ Sáng & Chế độ Tối
+   ========================================================================== */
+
+/* Pha 1: Icon AI (ngôi sao) — xoay nhẹ / nhịp thở + quầng sáng tím-xanh */
+@keyframes ai-aura-breathe {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.88;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes ai-aura-calm {
+  0%,
+  100% {
+    opacity: 0.24;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.52;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes ai-sparkle-float {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  30% {
+    transform: rotate(14deg) scale(1.08);
+  }
+  65% {
+    transform: rotate(-10deg) scale(0.97);
+  }
+}
+
+.ai-avatar-wrap {
+  position: relative;
+  isolation: isolate;
+}
+
+.ai-avatar-wrap::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  z-index: -1;
+  border-radius: 0.95rem;
+  background: radial-gradient(
+    circle,
+    rgb(var(--accent-500) / 0.48) 0%,
+    rgba(139, 92, 246, 0.28) 52%,
+    transparent 74%
+  );
+  opacity: 0;
+  transform: scale(0.9);
+  pointer-events: none;
+  transition: opacity 280ms ease-out, transform 280ms ease-out;
+  will-change: transform, opacity;
+}
+
+.dark .ai-avatar-wrap::before {
+  background: radial-gradient(
+    circle,
+    rgb(var(--accent-400) / 0.56) 0%,
+    rgba(167, 139, 250, 0.32) 52%,
+    transparent 74%
+  );
+}
+
+.ai-avatar-thinking::before {
+  animation: ai-aura-breathe 2.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.ai-avatar-writing::before {
+  animation: ai-aura-calm 2.6s ease-in-out infinite;
+}
+
+.ai-sparkle-orbit {
+  animation: ai-sparkle-float 2.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  will-change: transform;
+}
+
+/* Pha 1: Viền phát sáng chuyển động chậm (GPU transform rotate trên hình vuông conic-gradient) */
+@keyframes ai-border-orbit {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.ai-thinking-shell {
+  position: relative;
+  border-radius: 1rem;
+  border-top-left-radius: 0.375rem;
+  padding: 1.5px;
+  overflow: hidden;
+  isolation: isolate;
+  background: rgb(var(--accent-500) / 0.16);
+  box-shadow: 0 6px 22px -10px rgb(var(--accent-500) / 0.28);
+}
+
+.dark .ai-thinking-shell {
+  background: rgb(var(--accent-400) / 0.18);
+  box-shadow: 0 8px 26px -10px rgb(var(--accent-500) / 0.42);
+}
+
+.ai-thinking-shell::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(165%, 420px);
+  aspect-ratio: 1 / 1;
+  z-index: -1;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgb(var(--accent-400) / 0.12) 55deg,
+    rgb(var(--accent-600) / 0.85) 115deg,
+    rgba(139, 92, 246, 0.8) 165deg,
+    rgb(var(--accent-400) / 0.18) 215deg,
+    transparent 275deg,
+    transparent 360deg
+  );
+  transform: translate(-50%, -50%) rotate(0deg);
+  animation: ai-border-orbit 3.6s linear infinite;
+  will-change: transform;
+}
+
+.dark .ai-thinking-shell::before {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgb(var(--accent-400) / 0.14) 55deg,
+    rgb(var(--accent-400) / 0.95) 115deg,
+    rgba(167, 139, 250, 0.88) 165deg,
+    rgb(var(--accent-400) / 0.2) 215deg,
+    transparent 275deg,
+    transparent 360deg
+  );
+}
+
+.ai-thinking-inner {
+  position: relative;
+  z-index: 1;
+  border-radius: calc(1rem - 1.5px);
+  border-top-left-radius: calc(0.375rem - 1.5px);
+}
+
+/* Pha 1: Ánh sáng quét ngang (shimmer text) trên dòng "Trợ lý AI đang trả lời..." */
+@keyframes ai-shimmer-sweep {
+  0% {
+    background-position: 180% 0;
+  }
+  100% {
+    background-position: -80% 0;
+  }
+}
+
+.ai-shimmer-text {
+  background-image: linear-gradient(
+    105deg,
+    #57534e 0%,
+    #57534e 36%,
+    rgb(var(--accent-600)) 48%,
+    rgba(139, 92, 246, 0.92) 53%,
+    #57534e 65%,
+    #57534e 100%
+  );
+  background-size: 240% 100%;
+  background-position: 180% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: ai-shimmer-sweep 2.2s linear infinite;
+}
+
+.dark .ai-shimmer-text {
+  background-image: linear-gradient(
+    105deg,
+    #a1a1aa 0%,
+    #a1a1aa 36%,
+    #eef2ff 48%,
+    rgb(var(--accent-400)) 54%,
+    #a1a1aa 66%,
+    #a1a1aa 100%
+  );
+}
+
+/* Pha 1: 3 dấu chấm nhảy nối tiếp (cascading bouncing dots) */
+@keyframes ai-dot-bounce {
+  0%,
+  72%,
+  100% {
+    transform: translateY(0) scale(0.86);
+    opacity: 0.42;
+  }
+  32% {
+    transform: translateY(-4px) scale(1.12);
+    opacity: 1;
+  }
+}
+
+.ai-thinking-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3.5px;
+  padding-top: 1px;
+}
+
+.ai-thinking-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    135deg,
+    rgb(var(--accent-500)),
+    rgba(139, 92, 246, 0.92)
+  );
+  animation: ai-dot-bounce 1.2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  will-change: transform, opacity;
+}
+
+.dark .ai-thinking-dot {
+  background: linear-gradient(
+    135deg,
+    rgb(var(--accent-400)),
+    rgba(196, 181, 253, 0.95)
+  );
+}
+
+.ai-thinking-dot:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.ai-thinking-dot:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+/* Pha 2: Khung tin nhắn đang đổ chữ + hiệu ứng fade-in từng cụm từ & con trỏ tím-xanh */
+.ai-bubble-card {
+  transition:
+    border-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease-out;
+}
+
+.ai-bubble-streaming {
+  border-color: rgb(var(--accent-500) / 0.42) !important;
+  box-shadow:
+    0 6px 24px -10px rgb(var(--accent-500) / 0.25),
+    0 0 0 1px rgb(var(--accent-500) / 0.12);
+}
+
+.dark .ai-bubble-streaming {
+  border-color: rgb(var(--accent-400) / 0.46) !important;
+  box-shadow:
+    0 8px 28px -10px rgb(var(--accent-500) / 0.36),
+    0 0 0 1px rgb(var(--accent-400) / 0.14);
+}
+
+@keyframes ai-block-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ai-chunk-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ai-cursor-blink {
+  0%,
+  44% {
+    opacity: 1;
+  }
+  56%,
+  100% {
+    opacity: 0.14;
+  }
+}
+
+.ai-stream-block {
+  animation: ai-block-reveal 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ai-stream-chunk {
+  animation: ai-chunk-fade 220ms ease-out both;
+}
+
+.ai-stream-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.08em;
+  margin-left: 3px;
+  vertical-align: -0.16em;
+  border-radius: 9999px;
+  background: linear-gradient(
+    180deg,
+    rgb(var(--accent-400)),
+    rgb(var(--accent-600))
+  );
+  box-shadow: 0 0 8px rgb(var(--accent-500) / 0.55);
+  animation: ai-cursor-blink 0.9s ease-in-out infinite;
+  will-change: opacity;
+}
+
+.dark .ai-stream-cursor {
+  background: linear-gradient(
+    180deg,
+    #c7d2fe,
+    rgb(var(--accent-400))
+  );
+  box-shadow: 0 0 10px rgb(var(--accent-400) / 0.65);
+}
+
+/* Pha 3: Hiện thanh hành động (Sao chép, Lưu thành ghi chú mới) fade-in + trượt nhẹ từ dưới lên */
+@keyframes ai-actions-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ai-actions-reveal {
+  animation: ai-actions-rise 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Giảm chuyển động cho người dùng bật prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .ai-avatar-thinking::before,
+  .ai-avatar-writing::before {
+    animation: none !important;
+    opacity: 0.35;
+    transform: scale(1);
+  }
+
+  .ai-sparkle-orbit,
+  .ai-thinking-dot,
+  .ai-stream-cursor,
+  .ai-stream-block,
+  .ai-stream-chunk,
+  .ai-actions-reveal {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+  }
+
+  .ai-thinking-shell::before {
+    animation: none !important;
+    background: linear-gradient(
+      135deg,
+      rgb(var(--accent-500) / 0.55),
+      rgba(139, 92, 246, 0.45)
+    );
+  }
+
+  .ai-shimmer-text,
+  .dark .ai-shimmer-text {
+    animation: none !important;
+    background-image: none;
+    -webkit-background-clip: initial;
+    background-clip: initial;
+    color: inherit;
+    -webkit-text-fill-color: currentColor;
+  }
+}

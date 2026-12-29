@@ -230,15 +230,74 @@
   margin-bottom: 0.65rem;
   line-height: 1.75;
 }
-.docx-reader ul {
+.docx-reader ul:not([data-type='taskList']) {
   list-style: disc;
   padding-left: 1.5rem;
   margin-bottom: 0.75rem;
+}
+.docx-reader ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0;
+  margin: 0.55rem 0 0.75rem;
+}
+.docx-reader ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin-bottom: 0.35rem;
+}
+.docx-reader ul[data-type='taskList'] li > label {
+  flex: 0 0 auto;
+  margin-top: 0.25rem;
+  user-select: none;
+}
+.docx-reader ul[data-type='taskList'] li > label input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  accent-color: rgb(var(--accent-600));
+  border-radius: 0.25rem;
+}
+.docx-reader ul[data-type='taskList'] li > div {
+  flex: 1 1 auto;
+}
+.docx-reader ul[data-type='taskList'] li > div > p {
+  margin-bottom: 0.15rem;
+}
+.docx-reader ul[data-type='taskList'] li[data-checked='true'] > div {
+  text-decoration: line-through;
+  opacity: 0.6;
 }
 .docx-reader ol {
   list-style: decimal;
   padding-left: 1.5rem;
   margin-bottom: 0.75rem;
+}
+.docx-reader li p {
+  margin-bottom: 0.2rem;
+}
+.docx-reader blockquote {
+  border-left: 3px solid rgb(var(--accent-500));
+  background: rgb(var(--accent-50) / 0.55);
+  padding: 0.55rem 0.9rem;
+  border-radius: 0 0.75rem 0.75rem 0;
+  margin: 0.65rem 0;
+  font-style: italic;
+}
+.dark .docx-reader blockquote {
+  background: rgb(var(--accent-500) / 0.14);
+}
+.docx-reader :not(pre) > code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.88em;
+  background: rgba(120, 113, 108, 0.13);
+  border-radius: 0.35rem;
+  padding: 0.1rem 0.35rem;
+}
+.dark .docx-reader :not(pre) > code {
+  background: rgba(255, 255, 255, 0.1);
+}
+.docx-reader > :last-child {
+  margin-bottom: 0;
 }
 .docx-reader table {
   width: 100%;
