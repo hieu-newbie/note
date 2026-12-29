@@ -8,13 +8,19 @@ import {
   Eye,
   EyeOff,
   HardDrive,
+  Info,
   KeyRound,
   Loader2,
   Lock,
+  PlugZap,
+  Save,
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
+  Trash2,
   Upload,
+  WifiOff,
   X,
 } from 'lucide-react';
 import {
@@ -28,6 +34,11 @@ import {
 } from '../../services/backupService';
 import { changeLockPasswordForAllNotes } from '../../services/noteCryptoService';
 import type { ToastType } from '../../types/notebook';
+import {
+  DEFAULT_GEMINI_MODEL,
+  RECOMMENDED_GEMINI_MODELS,
+  testGeminiConnection,
+} from '../../utils/ai';
 import { formatFileSize, formatFullDateTime } from '../../utils/formatters';
 import {
   BACKDROP_VARIANTS,
@@ -35,32 +46,44 @@ import {
   SPRING_TAB,
 } from '../../utils/motionPresets';
 
+export type SettingsTab = 'backup' | 'security' | 'ai';
+
 interface BackupRestoreModalProps {
   open: boolean;
+  initialTab?: SettingsTab;
+  isOnline: boolean;
   lockedNotesCount: number;
   unlockedNotesCount: number;
   autoLockOnSwitch: boolean;
+  aiApiKey: string;
+  aiModel: string;
   onChangeAutoLockOnSwitch: (enabled: boolean) => void;
   onLockAllUnlocked: () => void;
   onPasswordChanged: (newPassword: string) => void;
+  onSaveAiSettings: (apiKey: string, model: string) => void;
+  onClearAiApiKey: () => void;
   onClose: () => void;
   onNotify: (message: string, type: ToastType) => void;
 }
 
-type SettingsTab = 'backup' | 'security';
-
 export function BackupRestoreModal({
   open,
+  initialTab = 'backup',
+  isOnline,
   lockedNotesCount,
   unlockedNotesCount,
   autoLockOnSwitch,
+  aiApiKey,
+  aiModel,
   onChangeAutoLockOnSwitch,
   onLockAllUnlocked,
   onPasswordChanged,
+  onSaveAiSettings,
+  onClearAiApiKey,
   onClose,
   onNotify,
 }: BackupRestoreModalProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('backup');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
 
   // Trạng thái Sao lưu / Khôi phục JSON
   const [summary, setSummary] = useState<StorageSummary | null>(null);
@@ -82,6 +105,16 @@ export function BackupRestoreModal({
   const [changePassError, setChangePassError] = useState<string | null>(null);
   const [changingPass, setChangingPass] = useState(false);
 
+  // Trạng thái Cài đặt Trợ lý AI (BYOK Gemini API)
+  const [draftApiKey, setDraftApiKey] = useState(aiApiKey);
+  const [draftModel, setDraftModel] = useState(aiModel);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [testingAi, setTestingAi] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const refreshSummary = async () => {
@@ -94,8 +127,14 @@ export function BackupRestoreModal({
     }
   };
 
+  const aiApiKeyRef = useRef(aiApiKey);
+  aiApiKeyRef.current = aiApiKey;
+  const aiModelRef = useRef(aiModel);
+  aiModelRef.current = aiModel;
+
   useEffect(() => {
     if (!open) return;
+    setActiveTab(initialTab);
     setParsedBackup(null);
     setParsedFileName('');
     setParseError(null);
@@ -107,17 +146,21 @@ export function BackupRestoreModal({
     setNewPassword('');
     setConfirmNewPassword('');
     setChangePassError(null);
+    setDraftApiKey(aiApiKeyRef.current);
+    setDraftModel(aiModelRef.current || DEFAULT_GEMINI_MODEL);
+    setShowApiKey(false);
+    setAiTestResult(null);
     void refreshSummary();
-  }, [open]);
+  }, [open, initialTab]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy && !changingPass) onClose();
+      if (e.key === 'Escape' && !busy && !changingPass && !testingAi) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, busy, changingPass, onClose]);
+  }, [open, busy, changingPass, testingAi, onClose]);
 
   const handleExport = async () => {
     if (busy) return;
@@ -235,6 +278,70 @@ export function BackupRestoreModal({
     }
   };
 
+  const handleSaveAiConfig = (e: FormEvent) => {
+    e.preventDefault();
+    const resolvedModel = draftModel.trim() || DEFAULT_GEMINI_MODEL;
+    setDraftModel(resolvedModel);
+    onSaveAiSettings(draftApiKey, resolvedModel);
+    setAiTestResult(null);
+    onNotify(
+      draftApiKey.trim()
+        ? `Đã lưu Gemini API Key & model ${resolvedModel}`
+        : 'Đã cập nhật cấu hình Trợ lý AI',
+      'success'
+    );
+  };
+
+  const handleTestAiConnection = async () => {
+    if (testingAi) return;
+    const keyToTest = draftApiKey.trim();
+    const modelToTest = draftModel.trim() || DEFAULT_GEMINI_MODEL;
+
+    if (!isOnline) {
+      setAiTestResult({
+        ok: false,
+        message: 'Cần kết nối mạng để kiểm tra Gemini API.',
+      });
+      return;
+    }
+    if (!keyToTest) {
+      setAiTestResult({
+        ok: false,
+        message: 'Vui lòng nhập Gemini API Key trước khi kiểm tra kết nối.',
+      });
+      return;
+    }
+
+    setTestingAi(true);
+    setAiTestResult(null);
+    try {
+      const reply = await testGeminiConnection(keyToTest, modelToTest);
+      onSaveAiSettings(keyToTest, modelToTest);
+      setAiTestResult({
+        ok: true,
+        message: `Kết nối thành công với ${modelToTest}! Phản hồi: "${reply}"`,
+      });
+      onNotify('Kết nối Google Gemini thành công!', 'success');
+    } catch (err) {
+      setAiTestResult({
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Kiểm tra kết nối thất bại. Vui lòng thử lại.',
+      });
+    } finally {
+      setTestingAi(false);
+    }
+  };
+
+  const handleClearKey = () => {
+    setDraftApiKey('');
+    setAiTestResult(null);
+    onClearAiApiKey();
+    onNotify('Đã xóa Gemini API Key khỏi trình duyệt', 'info');
+  };
+
   const usagePercent =
     summary &&
     summary.browserUsageBytes !== null &&
@@ -264,7 +371,7 @@ export function BackupRestoreModal({
           exit="exit"
           className="glass-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4"
           onClick={() => {
-            if (!busy && !changingPass) onClose();
+            if (!busy && !changingPass && !testingAi) onClose();
           }}
         >
           <motion.div
@@ -286,18 +393,18 @@ export function BackupRestoreModal({
                     id="backup-modal-title"
                     className="text-base font-extrabold"
                   >
-                    Cài đặt, Bảo mật &amp; Sao lưu
+                    Cài đặt, Bảo mật &amp; Trợ lý AI
                   </h2>
                   <p className="text-xs text-stone-500 dark:text-zinc-400">
-                    Quản lý sao lưu JSON cục bộ và mã hóa AES-256-GCM trên thiết
-                    bị
+                    Sao lưu JSON, mã hóa cục bộ AES-256-GCM và kết nối Gemini
+                    BYOK
                   </p>
                 </div>
               </div>
 
               <button
                 type="button"
-                disabled={busy || changingPass}
+                disabled={busy || changingPass || testingAi}
                 onClick={onClose}
                 aria-label="Đóng"
                 className="t-press flex h-10 w-10 items-center justify-center rounded-xl text-stone-500 hover:bg-stone-200/70 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800"
@@ -306,23 +413,28 @@ export function BackupRestoreModal({
               </button>
             </div>
 
-            {/* Thanh chuyển Tab bằng layoutId */}
+            {/* Thanh chuyển 3 Tab bằng layoutId */}
             <div
               role="tablist"
               aria-label="Mục cài đặt"
-              className="mt-5 grid grid-cols-2 rounded-2xl bg-stone-200/70 p-1 dark:bg-zinc-900/90"
+              className="mt-5 grid grid-cols-3 rounded-2xl bg-stone-200/70 p-1 dark:bg-zinc-900/90"
             >
               {(
                 [
                   {
                     id: 'backup' as const,
-                    label: 'Sao lưu & Khôi phục',
+                    label: 'Sao lưu JSON',
                     icon: Database,
                   },
                   {
                     id: 'security' as const,
-                    label: `Bảo mật & Khóa (${lockedNotesCount})`,
+                    label: `Bảo mật (${lockedNotesCount})`,
                     icon: ShieldCheck,
+                  },
+                  {
+                    id: 'ai' as const,
+                    label: 'Trợ lý AI',
+                    icon: Sparkles,
                   },
                 ] as const
               ).map((tab) => {
@@ -335,7 +447,7 @@ export function BackupRestoreModal({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
+                    className={`relative flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-bold transition-colors ${
                       active
                         ? 'text-stone-900 dark:text-zinc-50'
                         : 'text-stone-600 hover:text-stone-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -349,8 +461,8 @@ export function BackupRestoreModal({
                       />
                     )}
                     <span className="relative z-10 inline-flex items-center gap-1.5">
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{tab.label}</span>
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{tab.label}</span>
                     </span>
                   </button>
                 );
@@ -453,9 +565,9 @@ export function BackupRestoreModal({
                         Xuất tệp sao lưu toàn bộ
                       </h3>
                       <p className="mt-0.5 text-xs text-stone-500 dark:text-zinc-400">
-                        Tạo tệp <code>notehub-backup-YYYY-MM-DD.json</code>. Các
-                        ghi chú đang khóa được giữ nguyên trạng thái mã hóa an
-                        toàn.
+                        Tạo tệp <code>notehub-backup-YYYY-MM-DD.json</code>. Ghi
+                        chú khóa giữ nguyên bản mã hóa và{' '}
+                        <strong>không</strong> xuất Gemini API Key.
                       </p>
                     </div>
                     <button
@@ -631,7 +743,6 @@ export function BackupRestoreModal({
             {/* TAB 2: BẢO MẬT & KHÓA CỤC BỘ */}
             {activeTab === 'security' && (
               <div className="mt-5 space-y-4">
-                {/* Trạng thái mã hóa cục bộ */}
                 <section className="rounded-2xl border border-stone-200/80 bg-stone-50/90 p-4 dark:border-zinc-800 dark:bg-zinc-900/70">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
@@ -661,7 +772,6 @@ export function BackupRestoreModal({
                   </div>
                 </section>
 
-                {/* Tùy chọn tự động khóa lại */}
                 <div className="rounded-2xl border border-stone-200/85 bg-white/80 p-4 dark:border-zinc-800 dark:bg-zinc-900/60">
                   <label className="flex cursor-pointer items-center justify-between gap-4">
                     <div>
@@ -685,7 +795,6 @@ export function BackupRestoreModal({
                   </label>
                 </div>
 
-                {/* Đổi mật khẩu khóa toàn bộ ghi chú */}
                 <div className="rounded-2xl border border-stone-200/85 bg-white/80 p-4 dark:border-zinc-800 dark:bg-zinc-900/60">
                   <div className="flex items-center justify-between gap-2">
                     <div>
@@ -820,6 +929,184 @@ export function BackupRestoreModal({
                     </form>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* TAB 3: TRỢ LÝ AI (GEMINI API - BYOK) */}
+            {activeTab === 'ai' && (
+              <div className="mt-5 space-y-4">
+                {/* Ghi chú quyền riêng tư bắt buộc */}
+                <div className="flex items-start gap-2.5 rounded-2xl border border-accent-200/80 bg-accent-50/70 p-3.5 text-xs leading-relaxed text-stone-700 dark:border-accent-500/30 dark:bg-accent-500/10 dark:text-zinc-200">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent-600 dark:text-accent-400" />
+                  <p>
+                    Nội dung bạn gửi cho AI sẽ được chuyển trực tiếp từ trình
+                    duyệt đến máy chủ Google Gemini bằng API Key của bạn. API
+                    Key được lưu cục bộ trên trình duyệt này và{' '}
+                    <strong>không bao giờ</strong> đưa vào file sao lưu JSON.
+                  </p>
+                </div>
+
+                {!isOnline && (
+                  <div className="flex items-center gap-2 rounded-2xl border border-amber-300/80 bg-amber-50 p-3 text-xs font-semibold text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/45 dark:text-amber-200">
+                    <WifiOff className="h-4 w-4 shrink-0" />
+                    <span>
+                      Đang ở chế độ ngoại tuyến. Cần kết nối mạng để kiểm tra
+                      hoặc sử dụng Trợ lý AI.
+                    </span>
+                  </div>
+                )}
+
+                <form
+                  onSubmit={handleSaveAiConfig}
+                  className="space-y-4 rounded-2xl border border-stone-200/85 bg-white/80 p-4 dark:border-zinc-800 dark:bg-zinc-900/60"
+                >
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="gemini-api-key-input"
+                        className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400"
+                      >
+                        Trợ lý AI (Gemini API Key)
+                      </label>
+                      {aiApiKey && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Đã lưu Key
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="relative">
+                      <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+                      <input
+                        id="gemini-api-key-input"
+                        type={showApiKey ? 'text' : 'password'}
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={draftApiKey}
+                        onChange={(e) => {
+                          setDraftApiKey(e.target.value);
+                          setAiTestResult(null);
+                        }}
+                        placeholder="AIzaSy..."
+                        className="min-h-[44px] w-full rounded-xl border border-stone-200 bg-white py-2 pl-10 pr-11 font-mono text-xs text-stone-900 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowApiKey((prev) => !prev)}
+                        aria-label={showApiKey ? 'Ẩn API Key' : 'Hiện API Key'}
+                        className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-stone-400 hover:bg-stone-100 hover:text-stone-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                      >
+                        {showApiKey ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="gemini-model-input"
+                      className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-zinc-400"
+                    >
+                      Tên Model Gemini (có thể tự nhập)
+                    </label>
+                    <input
+                      id="gemini-model-input"
+                      type="text"
+                      spellCheck={false}
+                      value={draftModel}
+                      onChange={(e) => {
+                        setDraftModel(e.target.value);
+                        setAiTestResult(null);
+                      }}
+                      placeholder={DEFAULT_GEMINI_MODEL}
+                      className="min-h-[42px] w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2 font-mono text-xs text-stone-900 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {RECOMMENDED_GEMINI_MODELS.map((item) => {
+                        const selected = draftModel.trim() === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setDraftModel(item.id);
+                              setAiTestResult(null);
+                            }}
+                            title={item.hint}
+                            className={`t-press rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold transition ${
+                              selected
+                                ? 'bg-accent-600 text-white shadow-sm'
+                                : 'bg-stone-100 text-stone-700 hover:bg-stone-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Kết quả kiểm tra kết nối */}
+                  {aiTestResult && (
+                    <div
+                      role="status"
+                      className={`flex items-start gap-2 rounded-2xl border p-3 text-xs font-medium ${
+                        aiTestResult.ok
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200'
+                          : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300'
+                      }`}
+                    >
+                      {aiTestResult.ok ? (
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                      ) : (
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      )}
+                      <p className="leading-snug">{aiTestResult.message}</p>
+                    </div>
+                  )}
+
+                  {/* Các nút Lưu, Kiểm tra kết nối, Xóa Key */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={!aiApiKey && !draftApiKey}
+                      onClick={handleClearKey}
+                      className="t-press flex min-h-[42px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Xóa Key</span>
+                    </button>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={testingAi || !isOnline}
+                        onClick={() => void handleTestAiConnection()}
+                        className="t-press flex min-h-[42px] items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-bold text-stone-800 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
+                      >
+                        {testingAi ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-600" />
+                        ) : (
+                          <PlugZap className="h-3.5 w-3.5 text-accent-600 dark:text-accent-400" />
+                        )}
+                        <span>Kiểm tra kết nối</span>
+                      </button>
+
+                      <button
+                        type="submit"
+                        className="t-press flex min-h-[42px] items-center gap-1.5 rounded-xl bg-accent-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-accent-700"
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        <span>Lưu cài đặt</span>
+                      </button>
+                    </div>
+                  </div>
+                </form>
               </div>
             )}
           </motion.div>

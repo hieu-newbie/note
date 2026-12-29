@@ -5,7 +5,10 @@ import { AlertCircle, Loader2, Menu, RefreshCw } from 'lucide-react';
 import { LockedNoteGate } from './components/editor/LockedNoteGate';
 import { NoteStudioEditor } from './components/editor/NoteStudioEditor';
 import { FolderPhotoGallery } from './components/gallery/FolderPhotoGallery';
-import { BackupRestoreModal } from './components/modals/BackupRestoreModal';
+import {
+  BackupRestoreModal,
+  type SettingsTab,
+} from './components/modals/BackupRestoreModal';
 import { ConfirmActionModal } from './components/modals/ConfirmActionModal';
 import { DocumentPreviewModal } from './components/modals/DocumentPreviewModal';
 import { FolderEditorModal } from './components/modals/FolderEditorModal';
@@ -34,6 +37,8 @@ import {
   softDeleteNote,
 } from './db/notebookDb';
 import { ensureSeedData } from './db/seedData';
+import { useAiSettings } from './hooks/useAiSettings';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { useSecurityPreferences } from './hooks/useSecurityPreferences';
 import { useThemePreferences } from './hooks/useThemePreferences';
@@ -67,6 +72,9 @@ import {
 function AtelierNotebookApp() {
   const { mode, accent, toggleMode, setAccent } = useThemePreferences();
   const { autoLockOnSwitch, setAutoLockOnSwitch } = useSecurityPreferences();
+  const { apiKey, model, hasApiKey, saveAiSettings, clearApiKey } =
+    useAiSettings();
+  const isOnline = useOnlineStatus();
   const { canInstallNative, showIosGuide, triggerNativeInstall } =
     usePwaInstall();
   const { showToast } = useToast();
@@ -111,6 +119,8 @@ function AtelierNotebookApp() {
     null
   );
   const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] =
+    useState<SettingsTab>('backup');
   const [iosInstallOpen, setIosInstallOpen] = useState(false);
 
   useEffect(() => {
@@ -1111,7 +1121,10 @@ function AtelierNotebookApp() {
           setAccent(nextAccent);
           showToast('Đã đổi tông màu nhấn', 'success');
         }}
-        onOpenBackupRestore={() => setBackupModalOpen(true)}
+        onOpenBackupRestore={() => {
+          setSettingsInitialTab('backup');
+          setBackupModalOpen(true);
+        }}
         onInstallApp={async () => {
           if (canInstallNative) {
             const outcome = await triggerNativeInstall();
@@ -1222,6 +1235,14 @@ function AtelierNotebookApp() {
               folders={foldersList}
               allExistingTags={allExistingTags}
               fileAttachments={fileAttachments}
+              isOnline={isOnline}
+              aiApiKey={apiKey}
+              aiModel={model}
+              hasAiApiKey={hasApiKey}
+              onOpenAiSettings={() => {
+                setSettingsInitialTab('ai');
+                setBackupModalOpen(true);
+              }}
               onUpdateNote={handleUpdateNote}
               onMoveToTrash={handleMoveToTrash}
               onRestoreNote={handleRestoreNote}
@@ -1294,12 +1315,16 @@ function AtelierNotebookApp() {
         onCancel={() => setNoteIdToUnlockPermanently(null)}
       />
 
-      {/* Cài đặt, Bảo mật & Sao lưu JSON */}
+      {/* Cài đặt, Bảo mật, Trợ lý AI & Sao lưu JSON */}
       <BackupRestoreModal
         open={backupModalOpen}
+        initialTab={settingsInitialTab}
+        isOnline={isOnline}
         lockedNotesCount={lockedNotesCount}
         unlockedNotesCount={Object.keys(unlockedSessions).length}
         autoLockOnSwitch={autoLockOnSwitch}
+        aiApiKey={apiKey}
+        aiModel={model}
         onChangeAutoLockOnSwitch={(enabled) => {
           setAutoLockOnSwitch(enabled);
           showToast(
@@ -1311,6 +1336,8 @@ function AtelierNotebookApp() {
         }}
         onLockAllUnlocked={handleLockAllUnlocked}
         onPasswordChanged={handlePasswordChanged}
+        onSaveAiSettings={saveAiSettings}
+        onClearAiApiKey={clearApiKey}
         onClose={() => setBackupModalOpen(false)}
         onNotify={(msg, type) => {
           if (msg.includes('ghi đè')) {

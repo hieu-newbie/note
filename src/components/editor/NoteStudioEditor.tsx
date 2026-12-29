@@ -38,8 +38,10 @@ import {
   Pin,
   Plus,
   RotateCcw,
+  Sparkles,
   Trash2,
   UploadCloud,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { useObjectUrl } from '../../hooks/useObjectUrl';
@@ -57,6 +59,10 @@ import {
   POPOVER_VARIANTS,
   SPRING_TAB,
 } from '../../utils/motionPresets';
+import {
+  AiAssistantPopover,
+  type AiSelectionSnapshot,
+} from './AiAssistantPopover';
 import { NotebookCodeBlock } from './NotebookCodeBlock';
 import { NotebookImageNode } from './NotebookImageNode';
 import { NoteAttachmentsTray } from './NoteAttachmentsTray';
@@ -73,6 +79,11 @@ interface NoteStudioEditorProps {
   folders: Folder[];
   allExistingTags: string[];
   fileAttachments: Attachment[];
+  isOnline: boolean;
+  aiApiKey: string;
+  aiModel: string;
+  hasAiApiKey: boolean;
+  onOpenAiSettings: () => void;
   onUpdateNote: (
     noteId: string,
     changes: Partial<
@@ -350,6 +361,11 @@ export function NoteStudioEditor({
   folders,
   allExistingTags,
   fileAttachments,
+  isOnline,
+  aiApiKey,
+  aiModel,
+  hasAiApiKey,
+  onOpenAiSettings,
   onUpdateNote,
   onMoveToTrash,
   onRestoreNote,
@@ -376,6 +392,10 @@ export function NoteStudioEditor({
   const [dragActive, setDragActive] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [lockMenuOpen, setLockMenuOpen] = useState(false);
+  const [aiMenuOpen, setAiMenuOpen] = useState(false);
+  const [aiSelectionSnapshot, setAiSelectionSnapshot] =
+    useState<AiSelectionSnapshot | null>(null);
+  const [hasActiveSelection, setHasActiveSelection] = useState(false);
   const [exportingType, setExportingType] = useState<'pdf' | 'docx' | null>(
     null
   );
@@ -386,6 +406,7 @@ export function NoteStudioEditor({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const lockMenuRef = useRef<HTMLDivElement>(null);
+  const aiMenuRef = useRef<HTMLDivElement>(null);
   const dragDepthRef = useRef(0);
 
   const saveTimerRef = useRef<number | null>(null);
@@ -461,9 +482,9 @@ export function NoteStudioEditor({
     [flushPendingSave]
   );
 
-  // Đóng dropdown xuất file / khóa khi bấm ra ngoài
+  // Đóng dropdown xuất file / khóa / AI khi bấm ra ngoài
   useEffect(() => {
-    if (!exportMenuOpen && !lockMenuOpen) return;
+    if (!exportMenuOpen && !lockMenuOpen && !aiMenuOpen) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (exportMenuRef.current && !exportMenuRef.current.contains(target)) {
@@ -472,15 +493,26 @@ export function NoteStudioEditor({
       if (lockMenuRef.current && !lockMenuRef.current.contains(target)) {
         setLockMenuOpen(false);
       }
+      if (aiMenuRef.current && !aiMenuRef.current.contains(target)) {
+        setAiMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [exportMenuOpen, lockMenuOpen]);
+  }, [exportMenuOpen, lockMenuOpen, aiMenuOpen]);
+
+  // Tự đóng popover AI nếu mất kết nối mạng đột ngột
+  useEffect(() => {
+    if (!isOnline && aiMenuOpen) {
+      setAiMenuOpen(false);
+    }
+  }, [isOnline, aiMenuOpen]);
 
   // Ngay lập tức xả bản nháp auto-save của ghi chú cũ mỗi khi đổi sang ghi chú khác
   useEffect(() => {
     void flushPendingSave();
     setSlashState(INITIAL_SLASH_STATE);
+    setAiMenuOpen(false);
     if (!note) {
       loadedNoteIdRef.current = null;
       titleRef.current = '';
@@ -653,6 +685,24 @@ export function NoteStudioEditor({
     },
     []
   );
+
+  // Theo dõi xem người dùng có đang bôi đen đoạn văn bản hay không để gợi ý dùng Trợ lý AI
+  useEffect(() => {
+    if (!editor) return;
+    const syncSelectionFlag = () => {
+      const { from, to, empty } = editor.state.selection;
+      if (empty) {
+        setHasActiveSelection(false);
+        return;
+      }
+      const selected = editor.state.doc.textBetween(from, to, '\n').trim();
+      setHasActiveSelection(selected.length > 0);
+    };
+    editor.on('selectionUpdate', syncSelectionFlag);
+    return () => {
+      editor.off('selectionUpdate', syncSelectionFlag);
+    };
+  }, [editor]);
 
   // Cập nhật chế độ chỉ đọc khi xem ghi chú trong Thùng rác
   useEffect(() => {
@@ -836,6 +886,42 @@ export function NoteStudioEditor({
     }
   };
 
+  const handleToggleAiPopover = () => {
+    if (!isOnline || !editor) return;
+    if (aiMenuOpen) {
+      setAiMenuOpen(false);
+      return;
+    }
+    const { from, to, empty } = editor.state.selection;
+    if (!empty) {
+      const text = editor.state.doc.textBetween(from, to, '\n');
+      setAiSelectionSnapshot(text.trim() ? { from, to, text } : null);
+    } else {
+      setAiSelectionSnapshot(null);
+    }
+    setExportMenuOpen(false);
+    setLockMenuOpen(false);
+    setAiMenuOpen(true);
+  };
+
+  const handleAiInsertAtEnd = (safeHtml: string) => {
+    if (!editor || isTrashed) return;
+    const endPos = editor.state.doc.content.size;
+    editor.chain().focus('end').insertContentAt(endPos, safeHtml).run();
+  };
+
+  const handleAiReplaceContent = (
+    safeHtml: string,
+    selectionRange: { from: number; to: number } | null
+  ) => {
+    if (!editor || isTrashed) return;
+    if (selectionRange) {
+      editor.chain().focus().insertContentAt(selectionRange, safeHtml).run();
+    } else {
+      editor.commands.setContent(safeHtml, { emitUpdate: true });
+    }
+  };
+
   const handleRunExport = async (kind: 'pdf' | 'docx') => {
     if (!note || !editor || exportingType) return;
     setExportMenuOpen(false);
@@ -942,8 +1028,8 @@ export function NoteStudioEditor({
         }}
       />
 
-      {/* Thanh tiêu đề trên cùng của Trình soạn thảo */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 bg-[#f9f7f2]/90 px-3 py-2.5 backdrop-blur-md dark:border-zinc-800/80 dark:bg-[#131319]/90 sm:px-5 lg:flex-nowrap">
+      {/* Thanh tiêu đề trên cùng của Trình soạn thảo (z-30 để popover AI/Xuất/Khóa luôn nổi trên thanh công cụ dính & trang giấy) */}
+      <header className="relative z-30 flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 bg-[#f9f7f2]/90 px-3 py-2.5 backdrop-blur-md dark:border-zinc-800/80 dark:bg-[#131319]/90 sm:px-5 lg:flex-nowrap">
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
@@ -966,7 +1052,7 @@ export function NoteStudioEditor({
                   folderId: e.target.value || null,
                 })
               }
-              className="min-h-[40px] min-w-[185px] max-w-[260px] cursor-pointer appearance-none rounded-xl border border-stone-200/90 bg-white py-1.5 pl-8 pr-8 text-xs font-semibold text-stone-700 outline-none transition hover:border-stone-300 focus:border-accent-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 sm:min-w-[225px] sm:max-w-[310px]"
+              className="min-h-[40px] min-w-[185px] max-w-[235px] cursor-pointer appearance-none rounded-xl border border-stone-200/90 bg-white py-1.5 pl-8 pr-8 text-xs font-semibold text-stone-700 outline-none transition hover:border-stone-300 focus:border-accent-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 xl:min-w-[225px] xl:max-w-[310px]"
             >
               <option value="">Chưa phân loại</option>
               {folders.map((folder) => (
@@ -1025,6 +1111,73 @@ export function NoteStudioEditor({
           </div>
         ) : (
           <div className="flex items-center gap-1.5">
+            {/* Nút Trợ lý AI (✨) — tự vô hiệu hóa khi ngoại tuyến, giữ gọn trên 1 hàng */}
+            <div ref={aiMenuRef} className="group/ai relative">
+              <button
+                type="button"
+                disabled={!isOnline}
+                onMouseDown={(e) => {
+                  // Giữ nguyên vùng đang bôi đen trong Tiptap khi bấm ✨
+                  if (isOnline) e.preventDefault();
+                }}
+                onClick={handleToggleAiPopover}
+                title={
+                  isOnline
+                    ? 'Trợ lý AI (Gemini) — Tóm tắt, sửa chữ, viết tiếp, checklist'
+                    : 'Cần kết nối mạng để dùng AI'
+                }
+                aria-label={
+                  isOnline ? 'Trợ lý AI' : 'Cần kết nối mạng để dùng AI'
+                }
+                aria-expanded={aiMenuOpen}
+                className={`t-press relative flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-bold transition md:min-h-[40px] ${
+                  !isOnline
+                    ? 'cursor-not-allowed border-stone-200/80 bg-stone-100/90 text-stone-400 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-500'
+                    : aiMenuOpen
+                      ? 'border-accent-500 bg-accent-600 text-white shadow-sm'
+                      : 'border-accent-200/90 bg-accent-50/90 text-accent-700 hover:border-accent-400 hover:bg-accent-100/90 dark:border-accent-500/30 dark:bg-accent-500/15 dark:text-accent-300 dark:hover:bg-accent-500/25'
+                }`}
+              >
+                {isOnline ? (
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span className="hidden lg:inline">AI</span>
+                {isOnline && hasActiveSelection && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-accent-500 ring-2 ring-white dark:ring-zinc-900"
+                  />
+                )}
+              </button>
+
+              {!isOnline && (
+                <span
+                  role="tooltip"
+                  className="pointer-events-none absolute right-0 top-12 z-40 hidden whitespace-nowrap rounded-xl bg-zinc-900 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-lg group-hover/ai:block dark:bg-zinc-800"
+                >
+                  Cần kết nối mạng để dùng AI
+                </span>
+              )}
+
+              <AiAssistantPopover
+                open={aiMenuOpen && isOnline}
+                isOnline={isOnline}
+                apiKey={aiApiKey}
+                model={aiModel}
+                hasApiKey={hasAiApiKey}
+                isEncryptedNote={isEncryptedNote}
+                noteTitle={titleRef.current}
+                fullText={editor?.getText() ?? note.contentText}
+                selection={aiSelectionSnapshot}
+                onInsertAtEnd={handleAiInsertAtEnd}
+                onReplaceContent={handleAiReplaceContent}
+                onOpenAiSettings={onOpenAiSettings}
+                onClose={() => setAiMenuOpen(false)}
+              />
+            </div>
+
             {/* Nút Khóa ghi chú / Khóa ngay (mã hóa cục bộ AES-256-GCM) */}
             {isEncryptedNote ? (
               <div ref={lockMenuRef} className="relative flex items-center">
@@ -1038,7 +1191,7 @@ export function NoteStudioEditor({
                   className="t-press flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-l-xl bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-500/25 dark:bg-amber-500/20 dark:text-amber-200 dark:hover:bg-amber-500/30 md:min-h-[40px]"
                 >
                   <Lock className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Khóa ngay</span>
+                  <span className="hidden xl:inline">Khóa ngay</span>
                 </button>
                 <button
                   type="button"
