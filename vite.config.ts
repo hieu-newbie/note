@@ -2,11 +2,10 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// Linh hoạt đường dẫn gốc cho cả Vercel ('/') và GitHub Pages (VD: VITE_BASE_PATH=/so-tay/)
-const basePath = process.env.VITE_BASE_PATH || '/';
+const base = process.env.VITE_BASE_PATH || '/';
 
 export default defineConfig({
-  base: basePath,
+  base,
   plugins: [
     react(),
     VitePWA({
@@ -14,24 +13,26 @@ export default defineConfig({
       injectRegister: 'auto',
       includeAssets: [
         'favicon.svg',
-        'icons/apple-touch-icon.png',
         'icons/icon-192.png',
         'icons/icon-512.png',
         'icons/icon-maskable-512.png',
+        'icons/apple-touch-icon.png',
       ],
       manifest: {
-        id: basePath,
-        name: 'Sổ Tay Cá Nhân — Ghi chú & Lưu ảnh Offline',
+        id: base,
+        name: 'Sổ Tay Cá Nhân — Không Gian Ghi Chú Offline',
         short_name: 'Sổ Tay',
         description:
-          'Ứng dụng sổ tay ghi chú Rich-Text, lưu trữ ảnh và tài liệu cá nhân hoạt động 100% ngoại tuyến bằng IndexedDB.',
+          'Ứng dụng sổ tay ghi chú Rich-Text, lưu trữ hình ảnh và tài liệu cá nhân hoạt động 100% cục bộ bằng IndexedDB.',
         lang: 'vi',
-        start_url: basePath,
-        scope: basePath,
+        dir: 'ltr',
+        start_url: base,
+        scope: base,
         display: 'standalone',
         orientation: 'any',
-        background_color: '#fafaf9',
-        theme_color: '#4f46e5',
+        background_color: '#f4f1ea',
+        theme_color: '#f4f1ea',
+        categories: ['productivity', 'utilities', 'lifestyle'],
         icons: [
           {
             src: 'icons/icon-192.png',
@@ -54,7 +55,6 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Chỉ cache tài nguyên tĩnh trong Cache Storage, tuyệt đối không can thiệp IndexedDB
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         cleanupOutdatedCaches: true,
@@ -80,7 +80,7 @@ export default defineConfig({
                 statuses: [0, 200],
               },
               expiration: {
-                maxEntries: 20,
+                maxEntries: 24,
                 maxAgeSeconds: 60 * 60 * 24 * 365,
               },
             },
@@ -96,9 +96,18 @@ export default defineConfig({
           tiptap: [
             '@tiptap/react',
             '@tiptap/starter-kit',
-            '@tiptap/extension-table',
+            '@tiptap/extension-underline',
+            '@tiptap/extension-text-style',
+            '@tiptap/extension-color',
+            '@tiptap/extension-highlight',
+            '@tiptap/extension-text-align',
             '@tiptap/extension-task-list',
             '@tiptap/extension-task-item',
+            '@tiptap/extension-table',
+            '@tiptap/extension-table-row',
+            '@tiptap/extension-table-cell',
+            '@tiptap/extension-table-header',
+            '@tiptap/extension-placeholder',
           ],
           'doc-tools': ['docx', 'html2pdf.js', 'mammoth', 'dompurify'],
         },

@@ -1,0 +1,127 @@
+/*
+ * Transitions.dev-inspired Motion Tokens (UI Craft Stack)
+ * Namespaced under `.t-*` với đầy đủ @media (prefers-reduced-motion: reduce)
+ */
+
+:root {
+  --t-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --t-ease-tactile: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --t-dur-fast: 150ms;
+  --t-dur-base: 220ms;
+  --t-dur-slow: 320ms;
+}
+
+@keyframes t-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes t-modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes t-popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes t-toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes t-drawer-enter {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes t-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.t-backdrop {
+  animation: t-fade-in var(--t-dur-fast) ease-out both;
+}
+
+.t-modal {
+  animation: t-modal-enter var(--t-dur-base) var(--t-ease-expo) both;
+}
+
+.t-popover {
+  animation: t-popover-enter var(--t-dur-fast) var(--t-ease-spring) both;
+}
+
+.t-toast {
+  animation: t-toast-enter var(--t-dur-base) var(--t-ease-spring) both;
+}
+
+.t-drawer {
+  animation: t-drawer-enter var(--t-dur-slow) var(--t-ease-expo) both;
+}
+
+.t-card {
+  animation: t-card-enter var(--t-dur-base) var(--t-ease-spring) both;
+}
+
+.t-press {
+  transition:
+    transform var(--t-dur-fast) var(--t-ease-spring),
+    background-color var(--t-dur-fast) ease,
+    border-color var(--t-dur-fast) ease,
+    color var(--t-dur-fast) ease,
+    box-shadow var(--t-dur-fast) ease;
+}
+
+.t-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.t-sidebar-width {
+  transition: width var(--t-dur-base) var(--t-ease-expo);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

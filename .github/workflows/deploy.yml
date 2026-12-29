@@ -1,4 +1,4 @@
-name: Deploy Sổ Tay PWA to GitHub Pages
+name: Deploy Sổ Tay Cá Nhân PWA to GitHub Pages
 
 on:
   push:
@@ -21,16 +21,16 @@ jobs:
       - name: Checkout mã nguồn
         uses: actions/checkout@v4
 
-      - name: Cài đặt Node.js
+      - name: Thiết lập Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
-      - name: Cài đặt gói phụ thuộc
+      - name: Cài đặt thư viện phụ thuộc
         run: npm ci
 
-      - name: Build ứng dụng với đường dẫn subpath /note/
+      - name: Build ứng dụng cho GitHub Pages (/note/)
         env:
           VITE_BASE_PATH: /note/
         run: npm run build
@@ -38,7 +38,7 @@ jobs:
       - name: Cấu hình GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Tải thư mục dist lên Pages artifact
+      - name: Đóng gói thư mục dist làm artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist

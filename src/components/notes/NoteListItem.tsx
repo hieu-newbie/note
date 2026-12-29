@@ -1,0 +1,173 @@
+import { Image as ImageIcon, Paperclip, Pin } from 'lucide-react';
+import { useObjectUrl } from '../../hooks/useObjectUrl';
+import type { Folder, Note, ViewMode } from '../../types/notebook';
+import { formatRelativeTime } from '../../utils/formatters';
+
+interface NoteListItemProps {
+  note: Note;
+  folder?: Folder;
+  selected: boolean;
+  viewMode: ViewMode;
+  onSelect: (noteId: string) => void;
+}
+
+export function NoteListItem({
+  note,
+  folder,
+  selected,
+  viewMode,
+  onSelect,
+}: NoteListItemProps) {
+  const { url: coverUrl } = useObjectUrl(note.coverImageId);
+
+  const title = note.title.trim() || 'Ghi chú chưa có tiêu đề';
+  const excerpt =
+    note.contentText.trim() || 'Bắt đầu viết nội dung, chèn ảnh hoặc tài liệu...';
+
+  if (viewMode === 'grid') {
+    return (
+      <button
+        type="button"
+        onClick={() => onSelect(note.id)}
+        className={`t-press t-card group flex flex-col overflow-hidden rounded-2xl border text-left transition ${
+          selected
+            ? 'border-accent-500 bg-white shadow-md ring-2 ring-accent-500/20 dark:border-accent-400 dark:bg-zinc-900'
+            : 'border-stone-200/80 bg-white/90 hover:-translate-y-0.5 hover:border-stone-300 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900/80 dark:hover:border-zinc-700'
+        }`}
+      >
+        {/* Khung ảnh bìa trong chế độ Lưới thẻ */}
+        <div className="relative h-28 w-full overflow-hidden bg-stone-100 dark:bg-zinc-800/80">
+          {coverUrl ? (
+            <img
+              src={coverUrl}
+              alt={title}
+              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+              loading="lazy"
+            />
+          ) : (
+            <div
+              className="flex h-full w-full items-center justify-center"
+              style={{
+                background: folder
+                  ? `linear-gradient(135deg, ${folder.color}1e, ${folder.color}08)`
+                  : 'linear-gradient(135deg, rgb(var(--accent-500) / 0.14), rgb(var(--accent-500) / 0.03))',
+              }}
+            >
+              <span className="text-3xl opacity-80">{folder?.icon ?? '📝'}</span>
+            </div>
+          )}
+
+          {note.isPinned && (
+            <span className="glass-hud absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full text-amber-300">
+              <Pin className="h-3.5 w-3.5 fill-current" />
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-1 flex-col p-3">
+          <h3 className="line-clamp-2 text-[13.5px] font-bold leading-snug text-stone-900 dark:text-zinc-100">
+            {title}
+          </h3>
+          <p className="mt-1.5 line-clamp-2 flex-1 text-xs leading-relaxed text-stone-500 dark:text-zinc-400">
+            {excerpt}
+          </p>
+
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-stone-100 pt-2 text-[11px] text-stone-500 dark:border-zinc-800/80 dark:text-zinc-400">
+            <span className="truncate">{formatRelativeTime(note.updatedAt)}</span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {note.imageIds.length > 0 && (
+                <span className="inline-flex items-center gap-0.5">
+                  <ImageIcon className="h-3 w-3" />
+                  {note.imageIds.length}
+                </span>
+              )}
+              {note.attachmentIds.length > 0 && (
+                <span className="inline-flex items-center gap-0.5">
+                  <Paperclip className="h-3 w-3" />
+                  {note.attachmentIds.length}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </button>
+    );
+  }
+
+  // Chế độ Danh sách gọn (List)
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(note.id)}
+      className={`t-press t-card group relative flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition ${
+        selected
+          ? 'border-accent-500/80 bg-white shadow-sm ring-1 ring-accent-500/25 dark:border-accent-400/70 dark:bg-zinc-900'
+          : 'border-transparent bg-white/65 hover:border-stone-200/90 hover:bg-white dark:bg-zinc-900/45 dark:hover:border-zinc-800 dark:hover:bg-zinc-900/85'
+      }`}
+    >
+      {selected && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-3 left-1 w-1 rounded-full bg-accent-600 dark:bg-accent-400"
+        />
+      )}
+
+      <div className="min-w-0 flex-1 pl-1">
+        <div className="flex items-start justify-between gap-2">
+          <h3
+            className={`line-clamp-1 text-sm font-bold ${
+              selected
+                ? 'text-accent-700 dark:text-accent-300'
+                : 'text-stone-900 dark:text-zinc-100'
+            }`}
+          >
+            {title}
+          </h3>
+          {note.isPinned && (
+            <Pin className="mt-0.5 h-3.5 w-3.5 shrink-0 fill-amber-500 text-amber-500" />
+          )}
+        </div>
+
+        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-stone-500 dark:text-zinc-400">
+          {excerpt}
+        </p>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-stone-500 dark:text-zinc-400">
+          <span className="font-medium">{formatRelativeTime(note.updatedAt)}</span>
+          {folder && (
+            <span className="inline-flex max-w-[140px] items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 font-medium text-stone-700 dark:bg-zinc-800 dark:text-zinc-300">
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: folder.color }}
+              />
+              <span className="truncate">{folder.name}</span>
+            </span>
+          )}
+          {note.imageIds.length > 0 && (
+            <span className="inline-flex items-center gap-0.5 text-stone-500 dark:text-zinc-400">
+              <ImageIcon className="h-3 w-3" />
+              {note.imageIds.length}
+            </span>
+          )}
+          {note.attachmentIds.length > 0 && (
+            <span className="inline-flex items-center gap-0.5 text-stone-500 dark:text-zinc-400">
+              <Paperclip className="h-3 w-3" />
+              {note.attachmentIds.length}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {coverUrl && (
+        <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-stone-200/70 bg-stone-100 dark:border-zinc-800 dark:bg-zinc-800">
+          <img
+            src={coverUrl}
+            alt=""
+            className="h-full w-full object-cover"
+            loading="lazy"
+          />
+        </div>
+      )}
+    </button>
+  );
+}

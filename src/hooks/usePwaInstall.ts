@@ -1,94 +1,81 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
-  readonly platforms: string[];
   prompt: () => Promise<void>;
-  readonly userChoice: Promise<{
-    outcome: 'accepted' | 'dismissed';
-    platform: string;
-  }>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-function checkIsStandalone(): boolean {
+function checkStandalone(): boolean {
   if (typeof window === 'undefined') return false;
-  const mediaStandalone = window.matchMedia(
+  const standaloneMedia = window.matchMedia?.(
     '(display-mode: standalone)'
   ).matches;
-  const iosStandalone =
-    (window.navigator as Navigator & { standalone?: boolean }).standalone ===
-    true;
-  return mediaStandalone || iosStandalone;
+  const iosStandalone = Boolean(
+    (window.navigator as Navigator & { standalone?: boolean }).standalone
+  );
+  return Boolean(standaloneMedia || iosStandalone);
 }
 
-function checkIsIosSafari(): boolean {
+function checkIosSafari(): boolean {
   if (typeof window === 'undefined') return false;
   const ua = window.navigator.userAgent;
   const isIos =
-    /iPad|iPhone|iPod/i.test(ua) ||
+    /iPad|iPhone|iPod/.test(ua) ||
     (window.navigator.platform === 'MacIntel' &&
       window.navigator.maxTouchPoints > 1);
-  const isSafari = /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS/i.test(ua);
+  const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
   return isIos && isSafari;
 }
 
-/**
- * Hook quản lý cài đặt PWA:
- * - Bắt sự kiện `beforeinstallprompt` trên Chrome/Edge (PC & Android).
- * - Nhận diện iOS Safari để hiện hướng dẫn 2 bước.
- * - Tự ẩn nút cài đặt nếu app đã chạy ở chế độ standalone.
- */
 export function usePwaInstall() {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const [isStandalone, setIsStandalone] = useState<boolean>(checkIsStandalone);
-  const [isIosSafari] = useState<boolean>(checkIsIosSafari);
+  const [isInstalled, setIsInstalled] = useState<boolean>(checkStandalone);
+  const [isIosSafari] = useState<boolean>(checkIosSafari);
 
   useEffect(() => {
+    const mediaQuery = window.matchMedia?.('(display-mode: standalone)');
+    const handleDisplayChange = () => setIsInstalled(checkStandalone());
+    mediaQuery?.addEventListener?.('change', handleDisplayChange);
+
     const handleBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
       setDeferredPrompt(event as BeforeInstallPromptEvent);
     };
 
     const handleAppInstalled = () => {
+      setIsInstalled(true);
       setDeferredPrompt(null);
-      setIsStandalone(true);
-    };
-
-    const mediaQuery = window.matchMedia('(display-mode: standalone)');
-    const handleDisplayModeChange = () => {
-      setIsStandalone(checkIsStandalone());
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
-    mediaQuery.addEventListener?.('change', handleDisplayModeChange);
 
     return () => {
+      mediaQuery?.removeEventListener?.('change', handleDisplayChange);
       window.removeEventListener(
         'beforeinstallprompt',
         handleBeforeInstallPrompt
       );
       window.removeEventListener('appinstalled', handleAppInstalled);
-      mediaQuery.removeEventListener?.('change', handleDisplayModeChange);
     };
   }, []);
 
-  const promptInstall = useCallback(async (): Promise<
-    'accepted' | 'dismissed' | 'unavailable'
-  > => {
+  const triggerNativeInstall = async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
     if (!deferredPrompt) return 'unavailable';
     await deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
     if (outcome === 'accepted') {
       setDeferredPrompt(null);
+      setIsInstalled(true);
     }
     return outcome;
-  }, [deferredPrompt]);
+  };
 
   return {
-    canInstallNative: Boolean(deferredPrompt) && !isStandalone,
-    showIosGuide: isIosSafari && !isStandalone,
-    isStandalone,
-    promptInstall,
+    isInstalled,
+    canInstallNative: !isInstalled && Boolean(deferredPrompt),
+    showIosGuide: !isInstalled && !deferredPrompt && isIosSafari,
+    triggerNativeInstall,
   };
 }

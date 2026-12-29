@@ -1,5 +1,12 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
-import type { ToastItem, ToastType } from '../types';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import type { ToastItem, ToastType } from '../types/notebook';
 
 interface ToastContextValue {
   toasts: ToastItem[];
@@ -19,25 +26,28 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const showToast = useCallback(
     (message: string, type: ToastType = 'info') => {
       const id = crypto.randomUUID();
-      setToasts((prev) => [...prev, { id, type, message }]);
+      setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((item) => item.id !== id));
-      }, 3200);
+      }, 3600);
     },
     []
   );
 
+  const value = useMemo(
+    () => ({ toasts, showToast, dismissToast }),
+    [toasts, showToast, dismissToast]
+  );
+
   return (
-    <ToastContext.Provider value={{ toasts, showToast, dismissToast }}>
-      {children}
-    </ToastContext.Provider>
+    <ToastContext.Provider value={value}>{children}</ToastContext.Provider>
   );
 }
 
 export function useToast() {
   const ctx = useContext(ToastContext);
   if (!ctx) {
-    throw new Error('useToast phải được dùng bên trong ToastProvider');
+    throw new Error('useToast phải được dùng bên trong ToastProvider.');
   }
   return ctx;
 }
