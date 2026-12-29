@@ -2,7 +2,7 @@ name: Deploy Sổ Tay Cá Nhân PWA to GitHub Pages
 
 on:
   push:
-    branches: ['main']
+    branches: ['main', 'so_tay_ca_nhan']
   workflow_dispatch:
 
 permissions:
