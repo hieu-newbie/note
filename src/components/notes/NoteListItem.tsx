@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion';
 import {
   Image as ImageIcon,
+  Lock,
   Paperclip,
   Pin,
   RotateCcw,
@@ -32,12 +33,16 @@ export function NoteListItem({
   onRestore,
   onPermanentDelete,
 }: NoteListItemProps) {
-  const { url: coverUrl } = useObjectUrl(note.coverImageId);
+  const isLocked = Boolean(note.isLocked);
+  // Tuyệt đối ẩn ảnh thumbnail khi ghi chú đang ở trạng thái khóa
+  const { url: coverUrl } = useObjectUrl(isLocked ? null : note.coverImageId);
 
-  const title = note.title.trim() || 'Ghi chú chưa có tiêu đề';
-  const excerpt =
-    note.contentText.trim() ||
-    'Bắt đầu viết nội dung, chèn ảnh hoặc tài liệu...';
+  const title =
+    note.title.trim() || (isLocked ? 'Ghi chú đã khóa' : 'Ghi chú chưa có tiêu đề');
+  const excerpt = isLocked
+    ? 'Nội dung đã được mã hóa cục bộ (AES-256-GCM)'
+    : note.contentText.trim() ||
+      'Bắt đầu viết nội dung, chèn ảnh hoặc tài liệu...';
   const noteTags = Array.isArray(note.tags) ? note.tags : [];
 
   const trashActions = isTrashView && (
@@ -88,7 +93,16 @@ export function NoteListItem({
         }`}
       >
         <div className="relative h-28 w-full overflow-hidden bg-stone-100 dark:bg-zinc-800/80">
-          {coverUrl ? (
+          {isLocked ? (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-amber-500/15 via-stone-200/50 to-accent-500/15 text-amber-700 dark:from-amber-500/20 dark:via-zinc-900 dark:to-accent-500/20 dark:text-amber-300">
+              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/80 shadow-sm dark:bg-zinc-800/90">
+                <Lock className="h-5 w-5" />
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider">
+                Ghi chú đã khóa
+              </span>
+            </div>
+          ) : coverUrl ? (
             <img
               src={coverUrl}
               alt={title}
@@ -120,7 +134,14 @@ export function NoteListItem({
             {title}
           </h3>
           <p className="mt-1.5 line-clamp-2 flex-1 text-xs leading-relaxed text-stone-500 dark:text-zinc-400">
-            {excerpt}
+            {isLocked ? (
+              <span className="inline-flex items-center gap-1 italic text-amber-700 dark:text-amber-300/90">
+                <Lock className="h-3 w-3 shrink-0" />
+                {excerpt}
+              </span>
+            ) : (
+              excerpt
+            )}
           </p>
 
           {noteTags.length > 0 && (
@@ -147,20 +168,22 @@ export function NoteListItem({
                 ? `Đã xóa ${formatRelativeTime(note.deletedAt)}`
                 : formatRelativeTime(note.updatedAt)}
             </span>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {note.imageIds.length > 0 && (
-                <span className="inline-flex items-center gap-0.5">
-                  <ImageIcon className="h-3 w-3" />
-                  {note.imageIds.length}
-                </span>
-              )}
-              {note.attachmentIds.length > 0 && (
-                <span className="inline-flex items-center gap-0.5">
-                  <Paperclip className="h-3 w-3" />
-                  {note.attachmentIds.length}
-                </span>
-              )}
-            </div>
+            {!isLocked && (
+              <div className="flex shrink-0 items-center gap-1.5">
+                {note.imageIds.length > 0 && (
+                  <span className="inline-flex items-center gap-0.5">
+                    <ImageIcon className="h-3 w-3" />
+                    {note.imageIds.length}
+                  </span>
+                )}
+                {note.attachmentIds.length > 0 && (
+                  <span className="inline-flex items-center gap-0.5">
+                    <Paperclip className="h-3 w-3" />
+                    {note.attachmentIds.length}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {trashActions}
@@ -203,13 +226,16 @@ export function NoteListItem({
         <div className="min-w-0 flex-1 pl-1">
           <div className="flex items-start justify-between gap-2">
             <h3
-              className={`line-clamp-1 text-sm font-bold ${
+              className={`flex min-w-0 items-center gap-1.5 text-sm font-bold ${
                 selected
                   ? 'text-accent-700 dark:text-accent-300'
                   : 'text-stone-900 dark:text-zinc-100'
               }`}
             >
-              {title}
+              {isLocked && (
+                <Lock className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              )}
+              <span className="truncate">{title}</span>
             </h3>
             {!isTrashView && note.isPinned && (
               <Pin className="mt-0.5 h-3.5 w-3.5 shrink-0 fill-amber-500 text-amber-500" />
@@ -217,7 +243,13 @@ export function NoteListItem({
           </div>
 
           <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-stone-500 dark:text-zinc-400">
-            {excerpt}
+            {isLocked ? (
+              <span className="inline-flex items-center gap-1 italic text-amber-700 dark:text-amber-300/90">
+                Ghi chú đã khóa • Nội dung được mã hóa cục bộ
+              </span>
+            ) : (
+              excerpt
+            )}
           </p>
 
           {noteTags.length > 0 && (
@@ -253,22 +285,31 @@ export function NoteListItem({
                 <span className="truncate">{folder.name}</span>
               </span>
             )}
-            {note.imageIds.length > 0 && (
-              <span className="inline-flex items-center gap-0.5 text-stone-500 dark:text-zinc-400">
-                <ImageIcon className="h-3 w-3" />
-                {note.imageIds.length}
+            {isLocked ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100/90 px-2 py-0.5 font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                <Lock className="h-2.5 w-2.5" />
+                Đã khóa
               </span>
-            )}
-            {note.attachmentIds.length > 0 && (
-              <span className="inline-flex items-center gap-0.5 text-stone-500 dark:text-zinc-400">
-                <Paperclip className="h-3 w-3" />
-                {note.attachmentIds.length}
-              </span>
+            ) : (
+              <>
+                {note.imageIds.length > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-stone-500 dark:text-zinc-400">
+                    <ImageIcon className="h-3 w-3" />
+                    {note.imageIds.length}
+                  </span>
+                )}
+                {note.attachmentIds.length > 0 && (
+                  <span className="inline-flex items-center gap-0.5 text-stone-500 dark:text-zinc-400">
+                    <Paperclip className="h-3 w-3" />
+                    {note.attachmentIds.length}
+                  </span>
+                )}
+              </>
             )}
           </div>
         </div>
 
-        {coverUrl && (
+        {!isLocked && coverUrl && (
           <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-stone-200/70 bg-stone-100 dark:border-zinc-800 dark:bg-zinc-800">
             <img
               src={coverUrl}

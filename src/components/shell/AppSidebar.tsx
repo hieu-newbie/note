@@ -436,14 +436,14 @@ export function AppSidebar({
               onCloseMobile();
               onOpenBackupRestore();
             }}
-            title="Sao lưu & Khôi phục (.json)"
+            title="Cài đặt, Bảo mật & Sao lưu (.json)"
             className={`t-press mb-1.5 flex min-h-[44px] w-full items-center gap-2.5 rounded-2xl px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-200/70 dark:text-zinc-300 dark:hover:bg-zinc-800/75 ${
               isCompact ? 'justify-center px-0' : ''
             }`}
           >
             <DatabaseBackup className="h-4.5 w-4.5 shrink-0 text-stone-500 dark:text-zinc-400" />
             {!isCompact && (
-              <span className="truncate">Cài đặt &amp; Sao lưu JSON</span>
+              <span className="truncate">Cài đặt, Bảo mật &amp; Sao lưu</span>
             )}
           </button>
 

@@ -7,6 +7,7 @@ import {
   convertBlobToPngBytes,
   triggerBlobDownload,
 } from './imagePipeline';
+import { getMemoryAttachment } from './memoryAttachmentStore';
 
 interface TextRunStyle {
   bold?: boolean;
@@ -46,7 +47,8 @@ function cssColorToHex(raw: string | null | undefined): string | undefined {
 async function resolveAttachmentDataUrl(
   attachmentId: string
 ): Promise<string | null> {
-  const record = await db.attachments.get(attachmentId);
+  const record =
+    getMemoryAttachment(attachmentId) ?? (await db.attachments.get(attachmentId));
   if (!record) return null;
   const blob = attachmentDataToBlob(record.data, record.mimeType);
   return blobToDataUrl(blob);
@@ -362,7 +364,9 @@ export async function exportNoteToDocx(note: Note): Promise<void> {
     size: ImageSize,
     caption?: string
   ): Promise<InstanceType<typeof Paragraph>[]> => {
-    const record = await db.attachments.get(attachmentId);
+    const record =
+      getMemoryAttachment(attachmentId) ??
+      (await db.attachments.get(attachmentId));
     if (!record) return [];
 
     try {

@@ -50,8 +50,27 @@ export interface Note {
   tags?: string[];
   /** Dấu thời gian xóa mềm (Thùng rác) — null nếu ghi chú đang hoạt động */
   deletedAt?: number | null;
+  /** Trạng thái mã hóa cục bộ AES-GCM — mặc định false */
+  isLocked?: boolean;
+  /** Chuỗi Base64 chứa nội dung & ảnh/tệp đã mã hóa bằng AES-GCM */
+  encryptedData?: string;
+  /** Initialization Vector (12 byte) dạng Base64 */
+  iv?: string;
+  /** Salt ngẫu nhiên (16 byte) dạng Base64 dùng cho PBKDF2 */
+  salt?: string;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface UnlockedNoteSession {
+  noteId: string;
+  password: string;
+  contentHtml: string;
+  contentText: string;
+  imageIds: string[];
+  attachmentIds: string[];
+  coverImageId: string | null;
+  attachments: Attachment[];
 }
 
 export interface Attachment {

@@ -16,6 +16,7 @@ import {
   attachmentDataToBlob,
   triggerBlobDownload,
 } from '../../services/imagePipeline';
+import { getMemoryAttachment } from '../../services/memoryAttachmentStore';
 import type { LightboxImageItem } from '../../types/notebook';
 import { BACKDROP_VARIANTS, EASE_SMOOTH } from '../../utils/motionPresets';
 
@@ -92,7 +93,9 @@ export function ImageLightboxModal({
 
   const handleDownload = async () => {
     if (!currentItem) return;
-    const record = await db.attachments.get(currentItem.attachmentId);
+    const record =
+      getMemoryAttachment(currentItem.attachmentId) ??
+      (await db.attachments.get(currentItem.attachmentId));
     if (!record) return;
     const blob = attachmentDataToBlob(record.data, record.mimeType);
     triggerBlobDownload(blob, record.name || 'hinh-anh.png');

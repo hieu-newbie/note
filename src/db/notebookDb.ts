@@ -41,6 +41,25 @@ class SoTayCaNhanDatabase extends Dexie {
             }
           });
       });
+
+    // Nâng cấp an toàn lên v3: hỗ trợ khóa & mã hóa cục bộ (isLocked, encryptedData, iv, salt)
+    this.version(3)
+      .stores({
+        folders: 'id, name, icon, color, createdAt, updatedAt',
+        notes:
+          'id, folderId, title, isPinned, deletedAt, isLocked, *tags, createdAt, updatedAt',
+        attachments: 'id, noteId, type, name, mimeType, size, createdAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('notes')
+          .toCollection()
+          .modify((record: Record<string, unknown>) => {
+            if (typeof record.isLocked !== 'boolean') {
+              record.isLocked = false;
+            }
+          });
+      });
   }
 }
 

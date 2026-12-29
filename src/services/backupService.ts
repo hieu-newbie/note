@@ -216,21 +216,49 @@ export async function parseAndValidateBackupFile(
     ) {
       throw new Error(`Dữ liệu ghi chú ở vị trí #${idx + 1} không hợp lệ.`);
     }
+
+    const isLocked = Boolean(item.isLocked);
+    const encryptedData =
+      typeof item.encryptedData === 'string' && item.encryptedData
+        ? item.encryptedData
+        : undefined;
+    const iv =
+      typeof item.iv === 'string' && item.iv ? item.iv : undefined;
+    const salt =
+      typeof item.salt === 'string' && item.salt ? item.salt : undefined;
+
+    if (isLocked && (!encryptedData || !iv || !salt)) {
+      throw new Error(
+        `Ghi chú đang khóa "${item.title || `#${idx + 1}`}" thiếu dữ liệu mã hóa (encryptedData / iv / salt).`
+      );
+    }
+
     const now = Date.now();
     return {
       id: item.id,
       folderId: typeof item.folderId === 'string' ? item.folderId : null,
       title: item.title,
-      contentHtml: item.contentHtml,
-      contentText: typeof item.contentText === 'string' ? item.contentText : '',
-      imageIds: Array.isArray(item.imageIds)
-        ? item.imageIds.filter((x): x is string => typeof x === 'string')
-        : [],
-      attachmentIds: Array.isArray(item.attachmentIds)
-        ? item.attachmentIds.filter((x): x is string => typeof x === 'string')
-        : [],
-      coverImageId:
-        typeof item.coverImageId === 'string' ? item.coverImageId : null,
+      contentHtml: isLocked ? '' : item.contentHtml,
+      contentText: isLocked
+        ? ''
+        : typeof item.contentText === 'string'
+          ? item.contentText
+          : '',
+      imageIds: isLocked
+        ? []
+        : Array.isArray(item.imageIds)
+          ? item.imageIds.filter((x): x is string => typeof x === 'string')
+          : [],
+      attachmentIds: isLocked
+        ? []
+        : Array.isArray(item.attachmentIds)
+          ? item.attachmentIds.filter((x): x is string => typeof x === 'string')
+          : [],
+      coverImageId: isLocked
+        ? null
+        : typeof item.coverImageId === 'string'
+          ? item.coverImageId
+          : null,
       paperStyle: isValidPaperStyle(item.paperStyle) ? item.paperStyle : 'plain',
       isPinned: Boolean(item.isPinned),
       tags: Array.isArray(item.tags)
@@ -240,6 +268,8 @@ export async function parseAndValidateBackupFile(
             .filter(Boolean)
         : [],
       deletedAt: typeof item.deletedAt === 'number' ? item.deletedAt : null,
+      isLocked,
+      ...(isLocked ? { encryptedData, iv, salt } : {}),
       createdAt: typeof item.createdAt === 'number' ? item.createdAt : now,
       updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : now,
     };

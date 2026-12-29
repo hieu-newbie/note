@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { MotionConfig } from 'framer-motion';
 import { AlertCircle, Loader2, Menu, RefreshCw } from 'lucide-react';
+import { LockedNoteGate } from './components/editor/LockedNoteGate';
 import { NoteStudioEditor } from './components/editor/NoteStudioEditor';
 import { FolderPhotoGallery } from './components/gallery/FolderPhotoGallery';
 import { BackupRestoreModal } from './components/modals/BackupRestoreModal';
@@ -10,9 +11,13 @@ import { DocumentPreviewModal } from './components/modals/DocumentPreviewModal';
 import { FolderEditorModal } from './components/modals/FolderEditorModal';
 import { ImageLightboxModal } from './components/modals/ImageLightboxModal';
 import { IosInstallModal } from './components/modals/IosInstallModal';
+import { LockNoteModal } from './components/modals/LockNoteModal';
 import { NoteCollectionPane } from './components/notes/NoteCollectionPane';
 import { PwaUpdateToast } from './components/pwa/PwaUpdateToast';
-import { AppSidebar, type SidebarTagItem } from './components/shell/AppSidebar';
+import {
+  AppSidebar,
+  type SidebarTagItem,
+} from './components/shell/AppSidebar';
 import { ToastViewport } from './components/ui/ToastViewport';
 import { ToastProvider, useToast } from './context/ToastContext';
 import {
@@ -30,8 +35,22 @@ import {
 } from './db/notebookDb';
 import { ensureSeedData } from './db/seedData';
 import { usePwaInstall } from './hooks/usePwaInstall';
+import { useSecurityPreferences } from './hooks/useSecurityPreferences';
 import { useThemePreferences } from './hooks/useThemePreferences';
 import { exportNoteToDocx, exportNoteToPdf } from './services/exportService';
+import { compressImageFile } from './services/imagePipeline';
+import {
+  clearAllMemoryAttachments,
+  clearMemoryAttachmentsForNote,
+  removeMemoryAttachment,
+  upsertMemoryAttachment,
+} from './services/memoryAttachmentStore';
+import {
+  encryptAndLockNote,
+  permanentlyRemoveNoteLock,
+  saveUnlockedNoteEncrypted,
+  unlockNoteInMemory,
+} from './services/noteCryptoService';
 import {
   TAG_FILTER_PREFIX,
   type ActiveFolderFilter,
@@ -41,11 +60,13 @@ import {
   type LightboxImageItem,
   type Note,
   type NoteTemplate,
+  type UnlockedNoteSession,
   type ViewMode,
 } from './types/notebook';
 
 function AtelierNotebookApp() {
   const { mode, accent, toggleMode, setAccent } = useThemePreferences();
+  const { autoLockOnSwitch, setAutoLockOnSwitch } = useSecurityPreferences();
   const { canInstallNative, showIosGuide, triggerNativeInstall } =
     usePwaInstall();
   const { showToast } = useToast();
@@ -63,6 +84,19 @@ function AtelierNotebookApp() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileShowEditor, setMobileShowEditor] = useState(false);
+
+  // Phiên mở khóa tạm trên RAM (TUYỆT ĐỐI không lưu mật khẩu hay bản rõ vào localStorage/IndexedDB)
+  const [unlockedSessions, setUnlockedSessions] = useState<
+    Record<string, UnlockedNoteSession>
+  >({});
+  const unlockedSessionsRef = useRef(unlockedSessions);
+  unlockedSessionsRef.current = unlockedSessions;
+
+  const [sessionPassword, setSessionPassword] = useState<string | null>(null);
+  const [noteToLock, setNoteToLock] = useState<Note | null>(null);
+  const [noteIdToUnlockPermanently, setNoteIdToUnlockPermanently] = useState<
+    string | null
+  >(null);
 
   // Modals & Overlays
   const [folderModalOpen, setFolderModalOpen] = useState(false);
@@ -99,6 +133,28 @@ function AtelierNotebookApp() {
     };
   }, []);
 
+  // Tự động khóa lại ghi chú cũ khi chuyển sang ghi chú khác (nếu người dùng bật tùy chọn trong Cài đặt)
+  const prevSelectedNoteIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const prevId = prevSelectedNoteIdRef.current;
+    prevSelectedNoteIdRef.current = selectedNoteId;
+
+    if (
+      autoLockOnSwitch &&
+      prevId &&
+      prevId !== selectedNoteId &&
+      unlockedSessionsRef.current[prevId]
+    ) {
+      clearMemoryAttachmentsForNote(prevId);
+      setUnlockedSessions((prev) => {
+        if (!prev[prevId]) return prev;
+        const next = { ...prev };
+        delete next[prevId];
+        return next;
+      });
+    }
+  }, [selectedNoteId, autoLockOnSwitch]);
+
   // Truy vấn thời gian thực từ IndexedDB
   const folders = useLiveQuery(
     () => db.folders.orderBy('createdAt').toArray(),
@@ -109,7 +165,7 @@ function AtelierNotebookApp() {
     []
   );
 
-  // Chỉ lấy metadata ảnh (không đưa Blob nhị phân vào state danh sách)
+  // Chỉ lấy metadata ảnh chưa khóa từ IndexedDB (ghi chú khóa không lưu ảnh bản rõ trong db.attachments)
   const imageMetaRecords = useLiveQuery(async () => {
     const records = await db.attachments
       .where('type')
@@ -124,8 +180,8 @@ function AtelierNotebookApp() {
     }));
   }, []);
 
-  // Tệp tài liệu (.pdf, .docx) của ghi chú đang mở
-  const selectedNoteFiles = useLiveQuery(async () => {
+  // Tệp tài liệu (.pdf, .docx) của ghi chú chưa khóa đang mở
+  const selectedDbNoteFiles = useLiveQuery(async () => {
     if (!selectedNoteId) return [] as Attachment[];
     return db.attachments
       .where('noteId')
@@ -137,7 +193,6 @@ function AtelierNotebookApp() {
   const foldersList = folders ?? [];
   const notesList = notes ?? [];
   const imageMetas = imageMetaRecords ?? [];
-  const fileAttachments = selectedNoteFiles ?? [];
 
   const isTrashView = activeFilter === 'trash';
   const activeTagFilter = activeFilter.startsWith(TAG_FILTER_PREFIX)
@@ -145,17 +200,23 @@ function AtelierNotebookApp() {
     : null;
 
   // Tách ghi chú đang hoạt động & ghi chú nằm trong Thùng rác
-  const { activeNotes, trashedNotes } = useMemo(() => {
+  const { activeNotes, trashedNotes, lockedNotesCount } = useMemo(() => {
     const activeArr: Note[] = [];
     const trashedArr: Note[] = [];
+    let lockedCount = 0;
     for (const note of notesList) {
+      if (note.isLocked) lockedCount += 1;
       if (typeof note.deletedAt === 'number') {
         trashedArr.push(note);
       } else {
         activeArr.push(note);
       }
     }
-    return { activeNotes: activeArr, trashedNotes: trashedArr };
+    return {
+      activeNotes: activeArr,
+      trashedNotes: trashedArr,
+      lockedNotesCount: lockedCount,
+    };
   }, [notesList]);
 
   const foldersMap = useMemo(() => {
@@ -224,10 +285,12 @@ function AtelierNotebookApp() {
     });
   }, [activeNotes, trashedNotes, activeFilter, isTrashView, activeTagFilter]);
 
-  // Ảnh tổng hợp của toàn bộ thư mục/thẻ đang xem (không tính ảnh của ghi chú đã xóa vào Thùng rác)
+  // Ảnh tổng hợp của toàn bộ thư mục/thẻ đang xem (ghi chú khóa không xuất hiện trong thư viện ảnh công khai)
   const folderGalleryItems = useMemo<LightboxImageItem[]>(() => {
     if (isTrashView) return [];
-    const allowedNoteIds = new Set(scopedNotes.map((n) => n.id));
+    const allowedNoteIds = new Set(
+      scopedNotes.filter((n) => !n.isLocked).map((n) => n.id)
+    );
     return imageMetas
       .filter((meta) => allowedNoteIds.has(meta.noteId))
       .map((meta) => ({
@@ -239,7 +302,7 @@ function AtelierNotebookApp() {
       }));
   }, [isTrashView, scopedNotes, imageMetas, notesMap]);
 
-  // Tìm kiếm nhanh theo tiêu đề, nội dung hoặc thẻ (#tag)
+  // Tìm kiếm nhanh theo tiêu đề, nội dung (bỏ qua nội dung ghi chú khóa) hoặc thẻ (#tag)
   const visibleNotes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase().replace(/^#/, '');
     return scopedNotes
@@ -248,11 +311,10 @@ function AtelierNotebookApp() {
         const tagMatch = (note.tags ?? []).some((t) =>
           t.toLowerCase().includes(q)
         );
-        return (
-          note.title.toLowerCase().includes(q) ||
-          note.contentText.toLowerCase().includes(q) ||
-          tagMatch
-        );
+        const bodyMatch = note.isLocked
+          ? false
+          : note.contentText.toLowerCase().includes(q);
+        return note.title.toLowerCase().includes(q) || bodyMatch || tagMatch;
       })
       .sort((a, b) => {
         if (isTrashView) {
@@ -272,10 +334,42 @@ function AtelierNotebookApp() {
     setSelectedNoteId(visibleNotes[0]?.id ?? null);
   }, [initializing, visibleNotes, selectedNoteId]);
 
-  const selectedNote = useMemo(
+  const rawSelectedNote = useMemo(
     () => notesList.find((n) => n.id === selectedNoteId) ?? null,
     [notesList, selectedNoteId]
   );
+
+  const selectedUnlockedSession = rawSelectedNote
+    ? unlockedSessions[rawSelectedNote.id] ?? null
+    : null;
+
+  const isSelectedNoteLockedGate = Boolean(
+    rawSelectedNote?.isLocked && !selectedUnlockedSession
+  );
+
+  // Khi ghi chú đang khóa đã được giải mã trên RAM, ghép nội dung RAM vào object truyền cho Editor
+  const effectiveSelectedNote = useMemo<Note | null>(() => {
+    if (!rawSelectedNote) return null;
+    if (!rawSelectedNote.isLocked) return rawSelectedNote;
+    if (!selectedUnlockedSession) return rawSelectedNote;
+    return {
+      ...rawSelectedNote,
+      contentHtml: selectedUnlockedSession.contentHtml,
+      contentText: selectedUnlockedSession.contentText,
+      imageIds: selectedUnlockedSession.imageIds,
+      attachmentIds: selectedUnlockedSession.attachmentIds,
+      coverImageId: selectedUnlockedSession.coverImageId,
+    };
+  }, [rawSelectedNote, selectedUnlockedSession]);
+
+  const fileAttachments = useMemo<Attachment[]>(() => {
+    if (rawSelectedNote?.isLocked) {
+      return (selectedUnlockedSession?.attachments ?? []).filter(
+        (att) => att.type === 'file'
+      );
+    }
+    return selectedDbNoteFiles ?? [];
+  }, [rawSelectedNote?.isLocked, selectedUnlockedSession, selectedDbNoteFiles]);
 
   const activeHeader = useMemo(() => {
     if (activeFilter === 'all') {
@@ -296,6 +390,83 @@ function AtelierNotebookApp() {
       icon: folder?.icon ?? '📁',
     };
   }, [activeFilter, activeTagFilter, foldersMap]);
+
+  // --- Hành động Bảo mật: Khóa / Mở khóa / Khóa ngay / Gỡ khóa ---
+  const handleLockNoteWithPassword = async (note: Note, password: string) => {
+    await encryptAndLockNote(note.id, password);
+    setSessionPassword(password);
+    setUnlockedSessions((prev) => {
+      if (!prev[note.id]) return prev;
+      const next = { ...prev };
+      delete next[note.id];
+      return next;
+    });
+    showToast(
+      `Đã khóa & mã hóa an toàn ghi chú "${note.title.trim() || 'Ghi chú chưa có tiêu đề'}"`,
+      'success'
+    );
+  };
+
+  const handleUnlockNote = async (note: Note, password: string) => {
+    const session = await unlockNoteInMemory(note, password);
+    setSessionPassword(password);
+    setUnlockedSessions((prev) => ({
+      ...prev,
+      [note.id]: session,
+    }));
+    showToast('Đã giải mã ghi chú cho phiên làm việc hiện tại', 'success');
+  };
+
+  const handleLockNow = (noteId: string) => {
+    clearMemoryAttachmentsForNote(noteId);
+    setUnlockedSessions((prev) => {
+      if (!prev[noteId]) return prev;
+      const next = { ...prev };
+      delete next[noteId];
+      return next;
+    });
+    showToast('Đã khóa lại ghi chú', 'info');
+  };
+
+  const handleLockAllUnlocked = () => {
+    clearAllMemoryAttachments();
+    setUnlockedSessions({});
+    setSessionPassword(null);
+    showToast('Đã khóa lại toàn bộ ghi chú đang mở', 'info');
+  };
+
+  const handleConfirmRemoveLockPermanently = async () => {
+    if (!noteIdToUnlockPermanently) return;
+    const targetId = noteIdToUnlockPermanently;
+    setNoteIdToUnlockPermanently(null);
+
+    const session = unlockedSessionsRef.current[targetId];
+    if (!session) return;
+
+    try {
+      await permanentlyRemoveNoteLock(session);
+      setUnlockedSessions((prev) => {
+        const next = { ...prev };
+        delete next[targetId];
+        return next;
+      });
+      showToast('Đã gỡ khóa mã hóa khỏi ghi chú này', 'info');
+    } catch (err) {
+      console.error(err);
+      showToast('Không thể gỡ khóa ghi chú.', 'error');
+    }
+  };
+
+  const handlePasswordChanged = (newPassword: string) => {
+    setSessionPassword(newPassword);
+    setUnlockedSessions((prev) => {
+      const next: Record<string, UnlockedNoteSession> = {};
+      for (const [id, session] of Object.entries(prev)) {
+        next[id] = { ...session, password: newPassword };
+      }
+      return next;
+    });
+  };
 
   // --- Hành động Thư mục ---
   const handleSaveFolder = async (data: {
@@ -382,6 +553,7 @@ function AtelierNotebookApp() {
       isPinned: activeFilter === 'pinned',
       tags: initialTags,
       deletedAt: null,
+      isLocked: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -422,15 +594,64 @@ function AtelierNotebookApp() {
     >
   ) => {
     try {
-      await db.notes.update(noteId, {
-        ...changes,
-        updatedAt: Date.now(),
-      });
+      const unlocked = unlockedSessionsRef.current[noteId];
+      if (unlocked) {
+        // Ghi chú đang khóa nhưng đã mở trên RAM: mã hóa lại phần nội dung và lưu bản mã vào IndexedDB
+        const nextSession: UnlockedNoteSession = {
+          ...unlocked,
+          contentHtml:
+            typeof changes.contentHtml === 'string'
+              ? changes.contentHtml
+              : unlocked.contentHtml,
+          contentText:
+            typeof changes.contentText === 'string'
+              ? changes.contentText
+              : unlocked.contentText,
+        };
+
+        setUnlockedSessions((prev) => ({
+          ...prev,
+          [noteId]: nextSession,
+        }));
+
+        const metaChanges: Partial<
+          Pick<Note, 'title' | 'folderId' | 'isPinned' | 'paperStyle' | 'tags'>
+        > = {};
+        if (typeof changes.title === 'string') metaChanges.title = changes.title;
+        if (changes.folderId !== undefined)
+          metaChanges.folderId = changes.folderId;
+        if (typeof changes.isPinned === 'boolean')
+          metaChanges.isPinned = changes.isPinned;
+        if (changes.paperStyle !== undefined)
+          metaChanges.paperStyle = changes.paperStyle;
+        if (changes.tags !== undefined) metaChanges.tags = changes.tags;
+
+        if (
+          typeof changes.contentHtml === 'string' ||
+          typeof changes.contentText === 'string'
+        ) {
+          await saveUnlockedNoteEncrypted(nextSession, metaChanges);
+        } else {
+          await db.notes.update(noteId, {
+            ...metaChanges,
+            updatedAt: Date.now(),
+          });
+        }
+      } else {
+        const existing = await db.notes.get(noteId);
+        if (existing?.isLocked) {
+          // Bảo vệ tuyệt đối: không bao giờ ghi bản rõ vào ghi chú đang bị khóa
+          return;
+        }
+        await db.notes.update(noteId, {
+          ...changes,
+          updatedAt: Date.now(),
+        });
+      }
+
       if (typeof changes.isPinned === 'boolean') {
         showToast(
-          changes.isPinned
-            ? 'Đã ghim vào Yêu thích'
-            : 'Đã bỏ ghim ghi chú',
+          changes.isPinned ? 'Đã ghim vào Yêu thích' : 'Đã bỏ ghim ghi chú',
           'info'
         );
       }
@@ -443,6 +664,13 @@ function AtelierNotebookApp() {
   // --- Thùng rác: Xóa mềm / Khôi phục / Xóa vĩnh viễn / Dọn sạch ---
   const handleMoveToTrash = async (note: Note) => {
     try {
+      clearMemoryAttachmentsForNote(note.id);
+      setUnlockedSessions((prev) => {
+        if (!prev[note.id]) return prev;
+        const next = { ...prev };
+        delete next[note.id];
+        return next;
+      });
       await softDeleteNote(note.id);
       if (selectedNoteId === note.id) {
         setSelectedNoteId(null);
@@ -473,6 +701,13 @@ function AtelierNotebookApp() {
     const target = noteToPermanentDelete;
     setNoteToPermanentDelete(null);
     try {
+      clearMemoryAttachmentsForNote(target.id);
+      setUnlockedSessions((prev) => {
+        if (!prev[target.id]) return prev;
+        const next = { ...prev };
+        delete next[target.id];
+        return next;
+      });
       await deleteNoteWithAttachments(target.id);
       if (selectedNoteId === target.id) {
         setSelectedNoteId(null);
@@ -503,7 +738,7 @@ function AtelierNotebookApp() {
     }
   };
 
-  // --- Hình ảnh & Tài liệu ---
+  // --- Hình ảnh & Tài liệu (hỗ trợ đồng bộ cả ghi chú thường lẫn ghi chú khóa đang mở trên RAM) ---
   const handleUploadImages = async (
     noteId: string,
     files: File[],
@@ -511,11 +746,52 @@ function AtelierNotebookApp() {
   ): Promise<Attachment[]> => {
     const uploaded: Attachment[] = [];
     try {
-      for (const file of files) {
-        if (!file.type.startsWith('image/')) continue;
-        const att = await addImageToNote(noteId, file, options);
-        uploaded.push(att);
+      const unlocked = unlockedSessionsRef.current[noteId];
+
+      if (unlocked) {
+        let workingSession: UnlockedNoteSession = {
+          ...unlocked,
+          imageIds: [...unlocked.imageIds],
+          attachments: [...unlocked.attachments],
+        };
+
+        for (const file of files) {
+          if (!file.type.startsWith('image/')) continue;
+          const compressed = await compressImageFile(file);
+          const att: Attachment = {
+            id: crypto.randomUUID(),
+            noteId,
+            type: 'image',
+            name: compressed.name,
+            mimeType: compressed.mimeType,
+            size: compressed.size,
+            data: compressed.blob,
+            createdAt: Date.now(),
+          };
+          upsertMemoryAttachment(att);
+          workingSession.attachments.push(att);
+          workingSession.imageIds.push(att.id);
+          workingSession.coverImageId = options?.asCover
+            ? att.id
+            : workingSession.coverImageId ?? att.id;
+          uploaded.push(att);
+        }
+
+        if (uploaded.length > 0) {
+          setUnlockedSessions((prev) => ({
+            ...prev,
+            [noteId]: workingSession,
+          }));
+          await saveUnlockedNoteEncrypted(workingSession);
+        }
+      } else {
+        for (const file of files) {
+          if (!file.type.startsWith('image/')) continue;
+          const att = await addImageToNote(noteId, file, options);
+          uploaded.push(att);
+        }
       }
+
       if (uploaded.length > 0) {
         showToast(
           options?.asCover
@@ -535,7 +811,26 @@ function AtelierNotebookApp() {
 
   const handleRemoveImage = async (noteId: string, attachmentId: string) => {
     try {
-      await removeImageFromNote(noteId, attachmentId);
+      const unlocked = unlockedSessionsRef.current[noteId];
+      if (unlocked) {
+        removeMemoryAttachment(attachmentId);
+        const nextImageIds = unlocked.imageIds.filter(
+          (id) => id !== attachmentId
+        );
+        const nextSession: UnlockedNoteSession = {
+          ...unlocked,
+          imageIds: nextImageIds,
+          coverImageId:
+            unlocked.coverImageId === attachmentId
+              ? nextImageIds[0] ?? null
+              : unlocked.coverImageId,
+          attachments: unlocked.attachments.filter((a) => a.id !== attachmentId),
+        };
+        setUnlockedSessions((prev) => ({ ...prev, [noteId]: nextSession }));
+        await saveUnlockedNoteEncrypted(nextSession);
+      } else {
+        await removeImageFromNote(noteId, attachmentId);
+      }
       showToast('Đã xóa hình ảnh khỏi ghi chú', 'info');
     } catch (err) {
       console.error(err);
@@ -545,7 +840,28 @@ function AtelierNotebookApp() {
 
   const handleRemoveCoverImage = async (noteId: string) => {
     try {
-      await removeCoverImageFromNote(noteId);
+      const unlocked = unlockedSessionsRef.current[noteId];
+      if (unlocked && unlocked.coverImageId) {
+        const coverId = unlocked.coverImageId;
+        const usedInBody = unlocked.contentHtml.includes(coverId);
+        if (!usedInBody) {
+          removeMemoryAttachment(coverId);
+        }
+        const nextSession: UnlockedNoteSession = {
+          ...unlocked,
+          coverImageId: null,
+          imageIds: usedInBody
+            ? unlocked.imageIds
+            : unlocked.imageIds.filter((id) => id !== coverId),
+          attachments: usedInBody
+            ? unlocked.attachments
+            : unlocked.attachments.filter((a) => a.id !== coverId),
+        };
+        setUnlockedSessions((prev) => ({ ...prev, [noteId]: nextSession }));
+        await saveUnlockedNoteEncrypted(nextSession);
+      } else {
+        await removeCoverImageFromNote(noteId);
+      }
       showToast('Đã gỡ ảnh bìa trang', 'info');
     } catch (err) {
       console.error(err);
@@ -556,17 +872,62 @@ function AtelierNotebookApp() {
   const handleUploadFiles = async (noteId: string, files: File[]) => {
     let count = 0;
     let errorMsg = '';
-    for (const file of files) {
-      try {
-        await addFileAttachmentToNote(noteId, file);
+    const unlocked = unlockedSessionsRef.current[noteId];
+
+    if (unlocked) {
+      const workingSession: UnlockedNoteSession = {
+        ...unlocked,
+        attachmentIds: [...unlocked.attachmentIds],
+        attachments: [...unlocked.attachments],
+      };
+
+      for (const file of files) {
+        const lower = file.name.toLowerCase();
+        const isPdf = lower.endsWith('.pdf') || file.type === 'application/pdf';
+        const isDocx =
+          lower.endsWith('.docx') ||
+          file.type ===
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        if (!isPdf && !isDocx) {
+          errorMsg = 'Chỉ hỗ trợ đính kèm tài liệu định dạng .pdf hoặc .docx.';
+          continue;
+        }
+        const att: Attachment = {
+          id: crypto.randomUUID(),
+          noteId,
+          type: 'file',
+          name: file.name,
+          mimeType: isPdf
+            ? 'application/pdf'
+            : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          size: file.size,
+          data: file,
+          createdAt: Date.now(),
+        };
+        upsertMemoryAttachment(att);
+        workingSession.attachments.push(att);
+        workingSession.attachmentIds.push(att.id);
         count += 1;
-      } catch (err) {
-        errorMsg =
-          err instanceof Error
-            ? err.message
-            : 'Chỉ hỗ trợ đính kèm tệp .pdf và .docx.';
+      }
+
+      if (count > 0) {
+        setUnlockedSessions((prev) => ({ ...prev, [noteId]: workingSession }));
+        await saveUnlockedNoteEncrypted(workingSession);
+      }
+    } else {
+      for (const file of files) {
+        try {
+          await addFileAttachmentToNote(noteId, file);
+          count += 1;
+        } catch (err) {
+          errorMsg =
+            err instanceof Error
+              ? err.message
+              : 'Chỉ hỗ trợ đính kèm tệp .pdf và .docx.';
+        }
       }
     }
+
     if (count > 0) {
       showToast(`Đã đính kèm ${count} tài liệu vào ghi chú`, 'success');
     }
@@ -577,7 +938,21 @@ function AtelierNotebookApp() {
 
   const handleRemoveFile = async (noteId: string, attachmentId: string) => {
     try {
-      await removeFileAttachmentFromNote(noteId, attachmentId);
+      const unlocked = unlockedSessionsRef.current[noteId];
+      if (unlocked) {
+        removeMemoryAttachment(attachmentId);
+        const nextSession: UnlockedNoteSession = {
+          ...unlocked,
+          attachmentIds: unlocked.attachmentIds.filter(
+            (id) => id !== attachmentId
+          ),
+          attachments: unlocked.attachments.filter((a) => a.id !== attachmentId),
+        };
+        setUnlockedSessions((prev) => ({ ...prev, [noteId]: nextSession }));
+        await saveUnlockedNoteEncrypted(nextSession);
+      } else {
+        await removeFileAttachmentFromNote(noteId, attachmentId);
+      }
       showToast('Đã xóa tệp đính kèm', 'info');
     } catch (err) {
       console.error(err);
@@ -606,17 +981,32 @@ function AtelierNotebookApp() {
   };
 
   const handleOpenNoteLightbox = (attachmentId: string, caption?: string) => {
-    if (!selectedNote) return;
-    const noteImages: LightboxImageItem[] = imageMetas
-      .filter((img) => img.noteId === selectedNote.id)
-      .map((img) => ({
-        attachmentId: img.id,
-        name: img.name,
-        noteId: selectedNote.id,
-        noteTitle: selectedNote.title || 'Ghi chú chưa có tiêu đề',
-        caption: img.id === attachmentId ? caption : undefined,
-        createdAt: img.createdAt,
-      }));
+    if (!effectiveSelectedNote) return;
+    const unlocked = unlockedSessionsRef.current[effectiveSelectedNote.id];
+
+    const noteImages: LightboxImageItem[] = unlocked
+      ? unlocked.attachments
+          .filter((a) => a.type === 'image')
+          .map((img) => ({
+            attachmentId: img.id,
+            name: img.name,
+            noteId: effectiveSelectedNote.id,
+            noteTitle:
+              effectiveSelectedNote.title || 'Ghi chú chưa có tiêu đề',
+            caption: img.id === attachmentId ? caption : undefined,
+            createdAt: img.createdAt,
+          }))
+      : imageMetas
+          .filter((img) => img.noteId === effectiveSelectedNote.id)
+          .map((img) => ({
+            attachmentId: img.id,
+            name: img.name,
+            noteId: effectiveSelectedNote.id,
+            noteTitle:
+              effectiveSelectedNote.title || 'Ghi chú chưa có tiêu đề',
+            caption: img.id === attachmentId ? caption : undefined,
+            createdAt: img.createdAt,
+          }));
 
     const foundIdx = noteImages.findIndex(
       (item) => item.attachmentId === attachmentId
@@ -629,8 +1019,8 @@ function AtelierNotebookApp() {
         {
           attachmentId,
           name: 'hinh-anh',
-          noteId: selectedNote.id,
-          noteTitle: selectedNote.title || 'Ghi chú chưa có tiêu đề',
+          noteId: effectiveSelectedNote.id,
+          noteTitle: effectiveSelectedNote.title || 'Ghi chú chưa có tiêu đề',
           caption,
           createdAt: Date.now(),
         },
@@ -772,7 +1162,7 @@ function AtelierNotebookApp() {
         />
       </div>
 
-      {/* Cột 3: Thư viện ảnh thư mục HOẶC Trình soạn thảo Rich-Text */}
+      {/* Cột 3: Thư viện ảnh, Màn hình Mở khóa, HOẶC Trình soạn thảo Rich-Text */}
       {!isTrashView && activeTab === 'gallery' ? (
         <div className="flex h-full min-w-0 flex-1 flex-col">
           <div className="flex items-center justify-between border-b border-stone-200/80 bg-[#f9f7f2] px-4 py-3 dark:border-zinc-800 dark:bg-[#131319] md:hidden">
@@ -818,27 +1208,42 @@ function AtelierNotebookApp() {
             mobileShowEditor ? 'block' : 'hidden'
           }`}
         >
-          <NoteStudioEditor
-            note={selectedNote}
-            folders={foldersList}
-            allExistingTags={allExistingTags}
-            fileAttachments={fileAttachments}
-            onUpdateNote={handleUpdateNote}
-            onMoveToTrash={handleMoveToTrash}
-            onRestoreNote={handleRestoreNote}
-            onPermanentDeleteNote={(n) => setNoteToPermanentDelete(n)}
-            onUploadImages={handleUploadImages}
-            onRemoveImage={handleRemoveImage}
-            onRemoveCoverImage={handleRemoveCoverImage}
-            onUploadFiles={handleUploadFiles}
-            onRemoveFile={handleRemoveFile}
-            onPreviewFile={(att) => setPreviewAttachment(att)}
-            onExportPdf={handleExportPdf}
-            onExportDocx={handleExportDocx}
-            onOpenLightbox={handleOpenNoteLightbox}
-            onCreateNote={() => void createNoteRecord()}
-            onBackMobile={() => setMobileShowEditor(false)}
-          />
+          {isSelectedNoteLockedGate && rawSelectedNote ? (
+            <LockedNoteGate
+              note={rawSelectedNote}
+              isTrashed={typeof rawSelectedNote.deletedAt === 'number'}
+              onUnlock={handleUnlockNote}
+              onMoveToTrash={handleMoveToTrash}
+              onBackMobile={() => setMobileShowEditor(false)}
+            />
+          ) : (
+            <NoteStudioEditor
+              note={effectiveSelectedNote}
+              folders={foldersList}
+              allExistingTags={allExistingTags}
+              fileAttachments={fileAttachments}
+              onUpdateNote={handleUpdateNote}
+              onMoveToTrash={handleMoveToTrash}
+              onRestoreNote={handleRestoreNote}
+              onPermanentDeleteNote={(n) => setNoteToPermanentDelete(n)}
+              onRequestLockNote={(n) => setNoteToLock(n)}
+              onLockNow={handleLockNow}
+              onRemoveLockPermanently={(id) =>
+                setNoteIdToUnlockPermanently(id)
+              }
+              onUploadImages={handleUploadImages}
+              onRemoveImage={handleRemoveImage}
+              onRemoveCoverImage={handleRemoveCoverImage}
+              onUploadFiles={handleUploadFiles}
+              onRemoveFile={handleRemoveFile}
+              onPreviewFile={(att) => setPreviewAttachment(att)}
+              onExportPdf={handleExportPdf}
+              onExportDocx={handleExportDocx}
+              onOpenLightbox={handleOpenNoteLightbox}
+              onCreateNote={() => void createNoteRecord()}
+              onBackMobile={() => setMobileShowEditor(false)}
+            />
+          )}
         </div>
       )}
 
@@ -861,11 +1266,60 @@ function AtelierNotebookApp() {
         onClose={() => setPreviewAttachment(null)}
       />
 
-      {/* Cài đặt Sao lưu & Khôi phục JSON */}
+      {/* Modal đặt / xác nhận mật khẩu khóa ghi chú */}
+      <LockNoteModal
+        open={Boolean(noteToLock)}
+        noteTitle={noteToLock?.title ?? ''}
+        hasExistingLockedNotes={lockedNotesCount > 0}
+        hasSessionPassword={Boolean(sessionPassword)}
+        onLockWithNewOrEnteredPassword={async (password) => {
+          if (!noteToLock) return;
+          await handleLockNoteWithPassword(noteToLock, password);
+        }}
+        onLockWithSessionPassword={async () => {
+          if (!noteToLock || !sessionPassword) return;
+          await handleLockNoteWithPassword(noteToLock, sessionPassword);
+        }}
+        onClose={() => setNoteToLock(null)}
+      />
+
+      {/* Xác nhận gỡ mã hóa vĩnh viễn khỏi ghi chú */}
+      <ConfirmActionModal
+        open={Boolean(noteIdToUnlockPermanently)}
+        title="Gỡ khóa mã hóa cho ghi chú này?"
+        description="Nội dung, hình ảnh và tệp đính kèm của ghi chú này sẽ được lưu lại ở dạng bình thường (không mã hóa) trong IndexedDB."
+        confirmLabel="Gỡ khóa"
+        danger={false}
+        onConfirm={() => void handleConfirmRemoveLockPermanently()}
+        onCancel={() => setNoteIdToUnlockPermanently(null)}
+      />
+
+      {/* Cài đặt, Bảo mật & Sao lưu JSON */}
       <BackupRestoreModal
         open={backupModalOpen}
+        lockedNotesCount={lockedNotesCount}
+        unlockedNotesCount={Object.keys(unlockedSessions).length}
+        autoLockOnSwitch={autoLockOnSwitch}
+        onChangeAutoLockOnSwitch={(enabled) => {
+          setAutoLockOnSwitch(enabled);
+          showToast(
+            enabled
+              ? 'Đã bật tự động khóa khi chuyển ghi chú'
+              : 'Đã tắt tự động khóa khi chuyển ghi chú',
+            'info'
+          );
+        }}
+        onLockAllUnlocked={handleLockAllUnlocked}
+        onPasswordChanged={handlePasswordChanged}
         onClose={() => setBackupModalOpen(false)}
-        onNotify={(msg, type) => showToast(msg, type)}
+        onNotify={(msg, type) => {
+          if (msg.includes('ghi đè')) {
+            clearAllMemoryAttachments();
+            setUnlockedSessions({});
+            setSessionPassword(null);
+          }
+          showToast(msg, type);
+        }}
       />
 
       {/* Tạo / Sửa thư mục */}

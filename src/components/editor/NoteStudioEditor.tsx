@@ -32,6 +32,8 @@ import {
   Image as ImageIcon,
   ImagePlus,
   Loader2,
+  Lock,
+  LockOpen,
   NotebookPen,
   Pin,
   Plus,
@@ -89,6 +91,9 @@ interface NoteStudioEditorProps {
   onMoveToTrash: (note: Note) => Promise<void>;
   onRestoreNote: (note: Note) => Promise<void>;
   onPermanentDeleteNote: (note: Note) => void;
+  onRequestLockNote: (note: Note) => void;
+  onLockNow: (noteId: string) => void;
+  onRemoveLockPermanently: (noteId: string) => void;
   onUploadImages: (
     noteId: string,
     files: File[],
@@ -349,6 +354,9 @@ export function NoteStudioEditor({
   onMoveToTrash,
   onRestoreNote,
   onPermanentDeleteNote,
+  onRequestLockNote,
+  onLockNow,
+  onRemoveLockPermanently,
   onUploadImages,
   onRemoveImage,
   onRemoveCoverImage,
@@ -362,10 +370,12 @@ export function NoteStudioEditor({
   onBackMobile,
 }: NoteStudioEditorProps) {
   const isTrashed = Boolean(note && typeof note.deletedAt === 'number');
+  const isEncryptedNote = Boolean(note?.isLocked);
 
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
   const [dragActive, setDragActive] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [lockMenuOpen, setLockMenuOpen] = useState(false);
   const [exportingType, setExportingType] = useState<'pdf' | 'docx' | null>(
     null
   );
@@ -375,6 +385,7 @@ export function NoteStudioEditor({
   const coverInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
+  const lockMenuRef = useRef<HTMLDivElement>(null);
   const dragDepthRef = useRef(0);
 
   const saveTimerRef = useRef<number | null>(null);
@@ -450,18 +461,21 @@ export function NoteStudioEditor({
     [flushPendingSave]
   );
 
-  // Đóng dropdown xuất file khi bấm ra ngoài
+  // Đóng dropdown xuất file / khóa khi bấm ra ngoài
   useEffect(() => {
-    if (!exportMenuOpen) return;
+    if (!exportMenuOpen && !lockMenuOpen) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (exportMenuRef.current && !exportMenuRef.current.contains(target)) {
         setExportMenuOpen(false);
       }
+      if (lockMenuRef.current && !lockMenuRef.current.contains(target)) {
+        setLockMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [exportMenuOpen]);
+  }, [exportMenuOpen, lockMenuOpen]);
 
   // Ngay lập tức xả bản nháp auto-save của ghi chú cũ mỗi khi đổi sang ghi chú khác
   useEffect(() => {
@@ -1011,6 +1025,84 @@ export function NoteStudioEditor({
           </div>
         ) : (
           <div className="flex items-center gap-1.5">
+            {/* Nút Khóa ghi chú / Khóa ngay (mã hóa cục bộ AES-256-GCM) */}
+            {isEncryptedNote ? (
+              <div ref={lockMenuRef} className="relative flex items-center">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await flushPendingSave();
+                    onLockNow(note.id);
+                  }}
+                  title="Khóa ngay ghi chú này"
+                  className="t-press flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-l-xl bg-amber-500/15 px-2.5 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-500/25 dark:bg-amber-500/20 dark:text-amber-200 dark:hover:bg-amber-500/30 md:min-h-[40px]"
+                >
+                  <Lock className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Khóa ngay</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLockMenuOpen((prev) => !prev)}
+                  title="Tùy chọn khóa ghi chú"
+                  aria-label="Tùy chọn khóa ghi chú"
+                  aria-expanded={lockMenuOpen}
+                  className="t-press flex min-h-[42px] w-7 items-center justify-center rounded-r-xl border-l border-amber-500/25 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:bg-amber-500/20 dark:text-amber-200 md:min-h-[40px]"
+                >
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </button>
+
+                <AnimatePresence>
+                  {lockMenuOpen && (
+                    <motion.div
+                      variants={POPOVER_VARIANTS}
+                      initial="initial"
+                      animate="animate"
+                      exit="exit"
+                      className="glass-popover absolute right-0 top-12 z-30 w-56 origin-top-right rounded-2xl p-1.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setLockMenuOpen(false);
+                          await flushPendingSave();
+                          onLockNow(note.id);
+                        }}
+                        className="t-press flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-stone-800 hover:bg-stone-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
+                      >
+                        <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                        <span>Khóa lại ngay bây giờ</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setLockMenuOpen(false);
+                          await flushPendingSave();
+                          onRemoveLockPermanently(note.id);
+                        }}
+                        className="t-press flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/50"
+                      >
+                        <LockOpen className="h-4 w-4" />
+                        <span>Gỡ mã hóa khỏi ghi chú này</span>
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={async () => {
+                  await flushPendingSave();
+                  onRequestLockNote(note);
+                }}
+                title="Khóa ghi chú bằng mật khẩu cục bộ"
+                aria-label="Khóa ghi chú"
+                className="t-press flex h-[42px] w-[42px] items-center justify-center rounded-xl border border-stone-200/90 bg-white text-stone-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-amber-700/60 dark:hover:bg-amber-950/50 dark:hover:text-amber-300 md:h-10 md:w-10"
+              >
+                <Lock className="h-4 w-4" />
+              </button>
+            )}
+
             {/* Chọn Ảnh bìa */}
             <button
               type="button"

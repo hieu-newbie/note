@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { db } from '../db/notebookDb';
 import { attachmentDataToBlob } from '../services/imagePipeline';
+import { getMemoryAttachment } from '../services/memoryAttachmentStore';
 
 /**
- * Tải Blob/Base64 từ bảng `attachments` và tạo Object URL an toàn.
+ * Tải Blob/Base64 từ RAM (với ghi chú đang mở khóa) hoặc từ bảng `attachments` và tạo Object URL an toàn.
  * Luôn giải phóng bộ nhớ bằng `URL.revokeObjectURL` khi unmount hoặc thay đổi ID.
  */
 export function useObjectUrl(attachmentId: string | null | undefined) {
@@ -24,8 +25,12 @@ export function useObjectUrl(attachmentId: string | null | undefined) {
     setLoading(true);
     setMissing(false);
 
-    db.attachments
-      .get(attachmentId)
+    const memRecord = getMemoryAttachment(attachmentId);
+    const recordPromise = memRecord
+      ? Promise.resolve(memRecord)
+      : db.attachments.get(attachmentId);
+
+    recordPromise
       .then((record) => {
         if (cancelled) return;
         if (!record) {
